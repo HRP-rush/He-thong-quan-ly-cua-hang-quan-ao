@@ -1,19 +1,4 @@
-# -*- coding: utf-8 -*-
-"""HỆ THỐNG QUẢN LÝ CHUỖI CỬA HÀNG THỜI TRANG
 
-Phiên bản Tkinter + MongoDB Community Server.
-- Không chèn hoặc hiển thị dữ liệu nghiệp vụ mẫu.
-- Cấu hình MongoDB chỉ được đọc trực tiếp từ file .env cạnh file Python.
-- Dữ liệu nghiệp vụ được đọc/ghi trực tiếp vào MongoDB.
-- Tạo tài khoản quản trị đầu tiên khi database chưa có tài khoản.
-- Đăng nhập, khôi phục mật khẩu bằng tên đăng nhập + email đã đăng ký, đăng xuất.
-- Thêm, sửa, xóa, tìm kiếm và làm mới dữ liệu ở các collection nghiệp vụ.
-
-Cài đặt:
-    python -m pip install -r requirements.txt
-    Đặt file .env cạnh file Python; cấu hình kết nối được đọc trực tiếp từ file này.
-    python he_thong_quan_ly_chuoi_cua_hang_thoi_trang_mongodb.py
-"""
 
 from __future__ import annotations
 
