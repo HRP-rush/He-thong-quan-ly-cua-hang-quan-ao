@@ -4,13 +4,17 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import mimetypes
+import os
 import re
 import secrets
+import subprocess
+import sys
 import tkinter as tk
 from datetime import datetime, timezone
 from decimal import InvalidOperation
 from pathlib import Path
-from tkinter import messagebox, ttk
+from tkinter import filedialog, messagebox, ttk
 from typing import Any
 
 try:
@@ -23,6 +27,7 @@ except ImportError as exc:
 try:
     from bson import ObjectId
     from bson.decimal128 import Decimal128
+    from gridfs import GridFS
     from pymongo import ASCENDING, DESCENDING, MongoClient
     from pymongo.errors import DuplicateKeyError, PyMongoError, ServerSelectionTimeoutError
 except ImportError as exc:
@@ -213,6 +218,25 @@ MODULES: dict[str, dict[str, Any]] = {
                    truong("sdt", "Số điện thoại", "text"), truong("diaChi", "Địa chỉ", "text")],
         "hien": ["maNCC", "tenNCC", "sdt", "diaChi"],
     },
+    "tai_lieu": {
+        "nhom": "DỮ LIỆU PHI CẤU TRÚC", "ten": "Tài liệu / tệp đính kèm", "collection": "TaiLieu", "ma": "maTaiLieu",
+        "mo_ta": "Quản lý metadata hợp nhất cho file, ảnh, ghi chú, log gắn với dữ liệu nghiệp vụ (GridFS).", "nut_them": "Thêm tài liệu",
+        "fields": [
+            truong("maTaiLieu", "Mã tài liệu", "text", True),
+            truong("loaiDoiTuong", "Loại đối tượng (SanPham/HoaDon/...)", "text", True),
+            truong("maDoiTuong", "Mã đối tượng", "text", True),
+            truong("loaiNoiDung", "Loại nội dung (image/pdf/note/log/file)", "text", True),
+            truong("tieuDe", "Tiêu đề", "text", True),
+            truong("tenFile", "Tên file"),
+            truong("mimeType", "MIME type"),
+            truong("kichThuoc", "Kích thước (bytes)", "int"),
+            truong("gridFsId", "GridFS file ID"),
+            truong("noiDungText", "Nội dung text/ghi chú"),
+            truong("tags", "Tags (phân cách dấu phẩy)"),
+            truong("nguoiTao", "Người tạo"),
+        ],
+        "hien": ["maTaiLieu", "loaiDoiTuong", "maDoiTuong", "loaiNoiDung", "tieuDe", "tenFile", "gridFsId"],
+    },
 }
 
 NHOM_HIEN_THI = [
@@ -221,6 +245,7 @@ NHOM_HIEN_THI = [
     ("SẢN PHẨM", [(k, v["ten"]) for k, v in MODULES.items() if v["nhom"] == "SẢN PHẨM"]),
     ("KHO VẬN", [(k, v["ten"]) for k, v in MODULES.items() if v["nhom"] == "KHO VẬN"]),
     ("DANH MỤC HỆ THỐNG", [(k, v["ten"]) for k, v in MODULES.items() if v["nhom"] == "DANH MỤC HỆ THỐNG"]),
+    ("DỮ LIỆU PHI CẤU TRÚC", [(k, v["ten"]) for k, v in MODULES.items() if v["nhom"] == "DỮ LIỆU PHI CẤU TRÚC"]),
 ]
 
 
@@ -238,6 +263,31 @@ def tao_mat_khau_hash(mat_khau: str, salt_hex: str | None = None) -> tuple[str, 
 def kiem_tra_mat_khau(mat_khau: str, salt_hex: str, hash_luu: str) -> bool:
     _, hash_moi = tao_mat_khau_hash(mat_khau, salt_hex)
     return hmac.compare_digest(hash_moi, hash_luu)
+
+
+def tao_ma_tai_lieu() -> str:
+    return "TL" + datetime.now().strftime("%Y%m%d%H%M%S") + secrets.token_hex(2).upper()
+
+
+def xac_dinh_loai_noi_dung(path: str, mime_type: str | None = None) -> str:
+    mime = (mime_type or "").lower()
+    ext = Path(path).suffix.lower()
+    if mime.startswith("image/") or ext in {".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp"}:
+        return "image"
+    if mime == "application/pdf" or ext == ".pdf":
+        return "pdf"
+    if mime.startswith("text/") or ext in {".txt", ".log", ".md", ".csv", ".json", ".xml"}:
+        return "text"
+    return "file"
+
+
+def mo_file_he_thong(path: str) -> None:
+    if os.name == "nt":
+        os.startfile(path)  # type: ignore[attr-defined]
+    elif sys.platform == "darwin":
+        subprocess.Popen(["open", path])
+    else:
+        subprocess.Popen(["xdg-open", path])
 
 
 def chuyen_gia_tri(field_def, raw: str):
@@ -315,6 +365,7 @@ class UngDungThoiTrang(tk.Tk):
             self.mongo_client = MongoClient(MONGO_URI, serverSelectionTimeoutMS=5000)
             self.mongo_client.admin.command("ping")
             self.db = self.mongo_client[TEN_DATABASE]
+            self.fs = GridFS(self.db)
             self.tao_index()
             self.da_ket_noi = True
         except (ServerSelectionTimeoutError, PyMongoError, ValueError) as exc:
@@ -378,6 +429,16 @@ class UngDungThoiTrang(tk.Tk):
             self.db["TaiKhoan"].create_index([("email", ASCENDING)], unique=True)
         except PyMongoError as exc:
             print(f"Không tạo được index cho TaiKhoan: {exc}")
+
+        # Index cho lớp dữ liệu phi cấu trúc (metadata hợp nhất + liên kết nghiệp vụ)
+        try:
+            self.db["TaiLieu"].create_index([("maTaiLieu", ASCENDING)], unique=True, sparse=True)
+            self.db["TaiLieu"].create_index([("loaiDoiTuong", ASCENDING), ("maDoiTuong", ASCENDING), ("createdAt", DESCENDING)])
+            self.db["TaiLieu"].create_index([("loaiNoiDung", ASCENDING)])
+            self.db["TaiLieu"].create_index([("tags", ASCENDING)])
+            self.db["TaiLieu"].create_index([("gridFsId", ASCENDING)])
+        except PyMongoError as exc:
+            print(f"Không tạo được index cho TaiLieu: {exc}")
 
     def xoa_man_hinh(self):
         if self.khung_hien_tai is not None:
@@ -736,14 +797,44 @@ class UngDungThoiTrang(tk.Tk):
                  font=("Segoe UI", 7, "bold")).pack(anchor="w", padx=21)
         vung_cuon = tk.Frame(ben, bg=MAU["trang"])
         vung_cuon.grid(row=1, column=0, sticky="nsew")
-        canvas = tk.Canvas(vung_cuon, bg=MAU["trang"], highlightthickness=0, width=248)
+        canvas = tk.Canvas(vung_cuon, bg=MAU["trang"], highlightthickness=0)
         scrollbar = ttk.Scrollbar(vung_cuon, orient="vertical", command=canvas.yview)
         menu = tk.Frame(canvas, bg=MAU["trang"])
-        menu.bind("<Configure>", lambda _e: canvas.configure(scrollregion=canvas.bbox("all")))
-        canvas.create_window((0, 0), window=menu, anchor="nw", width=230)
+        window_id = canvas.create_window((0, 0), window=menu, anchor="nw")
         canvas.configure(yscrollcommand=scrollbar.set)
         canvas.pack(side="left", fill="both", expand=True)
         scrollbar.pack(side="right", fill="y")
+
+        def _cap_nhat_scroll(_event=None):
+            canvas.configure(scrollregion=canvas.bbox("all"))
+            # giữ menu rộng đúng theo canvas (trừ scrollbar)
+            canvas.itemconfigure(window_id, width=canvas.winfo_width())
+
+        menu.bind("<Configure>", _cap_nhat_scroll)
+        canvas.bind("<Configure>", _cap_nhat_scroll)
+
+        def _on_mousewheel(event):
+            # chỉ cuộn khi nội dung vượt quá chiều cao
+            bbox = canvas.bbox("all")
+            if not bbox or bbox[3] <= canvas.winfo_height():
+                return
+            if event.delta == 0:
+                return
+            delta = -1 if event.delta > 0 else 1
+            canvas.yview_scroll(delta, "units")
+
+        def _mousewheel_if_over_sidebar(event):
+            x, y = canvas.winfo_pointerxy()
+            widget = canvas.winfo_containing(x, y)
+            cur = widget
+            while cur is not None:
+                if cur == ben:
+                    _on_mousewheel(event)
+                    return
+                cur = getattr(cur, "master", None)
+
+        # bind_all để cuộn được cả khi rê chuột lên các nút con trong menu
+        canvas.bind_all("<MouseWheel>", _mousewheel_if_over_sidebar, add="+")
         for nhom, mucs in NHOM_HIEN_THI:
             tk.Label(menu, text=nhom, bg=MAU["trang"], fg="#89949D",
                      font=("Segoe UI", 8, "bold")).pack(anchor="w", padx=20, pady=(17, 6))
@@ -870,10 +961,22 @@ class UngDungThoiTrang(tk.Tk):
         tim.insert(0, "Tìm trong dữ liệu...")
         tim.bind("<FocusIn>", lambda _e: tim.delete(0, "end") if tim.get() == "Tìm trong dữ liệu..." else None)
 
-        nut_them = tk.Button(toolbar, text="＋  " + cfg["nut_them"], command=lambda: self.mo_form_du_lieu(ma, "them"),
+        nut_them = tk.Button(toolbar, text="+  " + cfg["nut_them"],
+                             command=(lambda: self.mo_form_tai_lieu("", "", None, on_saved=lambda: self.tai_du_lieu_module(ma, tree))) if ma == "tai_lieu" else (lambda: self.mo_form_du_lieu(ma, "them")),
                              bg=MAU["xanh"], fg="white", activebackground=MAU["xanh_dam"],
                              relief="flat", cursor="hand2", font=("Segoe UI", 9, "bold"), padx=12, pady=8)
         nut_them.pack(side="right", padx=(7, 0))
+        if ma == "tai_lieu":
+            tk.Button(toolbar, text="Mở file", command=lambda: self.mo_file_tai_lieu(tree),
+                      bg="#EEF7F1", fg=MAU["xanh_la"], relief="flat", cursor="hand2",
+                      font=("Segoe UI", 9), padx=12, pady=8).pack(side="right", padx=7)
+            tk.Button(toolbar, text="Tải về", command=lambda: self.tai_file_tai_lieu(tree),
+                      bg="#EEF4FB", fg=MAU["xanh_dam"], relief="flat", cursor="hand2",
+                      font=("Segoe UI", 9), padx=12, pady=8).pack(side="right", padx=7)
+        elif cfg.get("ma"):
+            tk.Button(toolbar, text="Tài liệu", command=lambda: self.mo_tai_lieu_lien_ket(ma, tree),
+                      bg="#F3F0FA", fg="#5B4B8A", relief="flat", cursor="hand2",
+                      font=("Segoe UI", 9), padx=12, pady=8).pack(side="right", padx=7)
         nut_sua = tk.Button(toolbar, text="Sửa", command=lambda: self.sua_ban_ghi(ma, tree),
                             bg=MAU["xanh_sang"], fg=MAU["xanh_dam"], relief="flat", cursor="hand2",
                             font=("Segoe UI", 9), padx=14, pady=8)
@@ -956,13 +1059,20 @@ class UngDungThoiTrang(tk.Tk):
         if not selected:
             messagebox.showinfo("Chưa chọn bản ghi", "Chọn một dòng trong bảng để xóa.")
             return
-        if not messagebox.askyesno("Xác nhận xóa", "Bạn có chắc chắn muốn xóa bản ghi đã chọn khỏi MongoDB?\nThao tác này không thể hoàn tác."):
+        msg = "Bạn có chắc chắn muốn xóa bản ghi đã chọn khỏi MongoDB?\nThao tác này không thể hoàn tác."
+        if ma == "tai_lieu":
+            msg = "Xóa metadata tài liệu này? Nếu có file GridFS đính kèm, file cũng sẽ bị xóa."
+        if not messagebox.askyesno("Xác nhận xóa", msg):
             return
         doc = self.documents_by_iid.get(selected[0])
         if not doc:
             messagebox.showwarning("Không tìm thấy", "Không tìm thấy bản ghi đã chọn. Hãy làm mới danh sách.")
             return
         try:
+            if ma == "tai_lieu":
+                gid = self._gridfs_id_tu_doc(doc)
+                if gid and self.fs.exists(gid):
+                    self.fs.delete(gid)
             result = self.db[MODULES[ma]["collection"]].delete_one({"_id": doc["_id"]})
             if result.deleted_count:
                 self.tai_du_lieu_module(ma, tree)
@@ -971,6 +1081,311 @@ class UngDungThoiTrang(tk.Tk):
                 messagebox.showwarning("Không tìm thấy", "Bản ghi có thể đã bị xóa ở nơi khác.")
         except PyMongoError as exc:
             messagebox.showerror("Lỗi MongoDB", str(exc))
+
+    # --------------------------- DỮ LIỆU PHI CẤU TRÚC (GRIDFS + METADATA) ---------------------------
+    def _doc_tai_lieu_dang_chon(self, tree):
+        selected = tree.selection()
+        if not selected:
+            messagebox.showinfo("Chưa chọn tài liệu", "Chọn một dòng tài liệu trong bảng.")
+            return None
+        doc = self.documents_by_iid.get(selected[0])
+        if not doc:
+            messagebox.showwarning("Không tìm thấy", "Không tìm thấy bản ghi. Hãy làm mới danh sách.")
+        return doc
+
+    def _gridfs_id_tu_doc(self, doc):
+        value = doc.get("gridFsId")
+        if value is None or value == "":
+            return None
+        if isinstance(value, ObjectId):
+            return value
+        try:
+            return ObjectId(str(value))
+        except Exception:
+            return None
+
+    def mo_file_tai_lieu(self, tree):
+        doc = self._doc_tai_lieu_dang_chon(tree)
+        if not doc:
+            return
+        file_id = self._gridfs_id_tu_doc(doc)
+        if not file_id:
+            messagebox.showinfo("Không có file", "Bản ghi này chưa gắn file GridFS (có thể chỉ là ghi chú).")
+            return
+        try:
+            grid_out = self.fs.get(file_id)
+            data = grid_out.read()
+            ten_file = doc.get("tenFile") or grid_out.filename or f"tailieu_{file_id}"
+        except Exception as exc:
+            messagebox.showerror("Lỗi đọc GridFS", str(exc))
+            return
+        thu_muc = Path(os.environ.get("TEMP", ".")) / "opencode" / "tailieu_preview"
+        thu_muc.mkdir(parents=True, exist_ok=True)
+        duong_dan = thu_muc / ten_file
+        try:
+            duong_dan.write_bytes(data)
+            mo_file_he_thong(str(duong_dan))
+        except Exception as exc:
+            messagebox.showerror("Không mở được file", str(exc))
+
+    def tai_file_tai_lieu(self, tree):
+        doc = self._doc_tai_lieu_dang_chon(tree)
+        if not doc:
+            return
+        file_id = self._gridfs_id_tu_doc(doc)
+        if not file_id:
+            messagebox.showinfo("Không có file", "Bản ghi này chưa gắn file GridFS (có thể chỉ là ghi chú).")
+            return
+        ten_mac_dinh = doc.get("tenFile") or f"tailieu_{file_id}"
+        duong_dan_luu = filedialog.asksaveasfilename(title="Lưu file đính kèm", initialfile=ten_mac_dinh)
+        if not duong_dan_luu:
+            return
+        try:
+            grid_out = self.fs.get(file_id)
+            Path(duong_dan_luu).write_bytes(grid_out.read())
+            messagebox.showinfo("Đã tải về", f"Đã lưu file về:\n{duong_dan_luu}")
+        except Exception as exc:
+            messagebox.showerror("Lỗi tải file", str(exc))
+
+    def mo_tai_lieu_lien_ket(self, ma, tree):
+        cfg = MODULES[ma]
+        selected = tree.selection()
+        if not selected:
+            messagebox.showinfo("Chưa chọn bản ghi", "Chọn một bản ghi để xem/gắn tài liệu phi cấu trúc.")
+            return
+        doc = self.documents_by_iid.get(selected[0])
+        if not doc:
+            messagebox.showwarning("Không tìm thấy", "Không tìm thấy bản ghi. Hãy làm mới danh sách.")
+            return
+        key_field = cfg.get("ma")
+        ma_doi_tuong = str(doc.get(key_field, "")).strip()
+        if not ma_doi_tuong:
+            messagebox.showwarning("Thiếu mã", "Bản ghi chưa có mã định danh để liên kết tài liệu.")
+            return
+        loai_doi_tuong = cfg["collection"]
+
+        hop = tk.Toplevel(self)
+        hop.title(f"Tài liệu đính kèm - {cfg['ten']} {ma_doi_tuong}")
+        hop.geometry("980x520")
+        hop.minsize(820, 420)
+        hop.configure(bg=MAU["nen"])
+        hop.transient(self)
+
+        tk.Label(hop, text=f"Tài liệu liên kết: {loai_doi_tuong} / {ma_doi_tuong}", bg=MAU["nen"], fg=MAU["chu"],
+                 font=("Segoe UI", 14, "bold")).pack(anchor="w", padx=18, pady=(16, 4))
+        tk.Label(hop, text="Dữ liệu có cấu trúc (bản ghi nghiệp vụ) + phi cấu trúc (file/ghi chú) được liên kết chung qua loaiDoiTuong + maDoiTuong.",
+                 bg=MAU["nen"], fg=MAU["chu_phu"], font=("Segoe UI", 9)).pack(anchor="w", padx=18, pady=(0, 10))
+
+        khung = tk.Frame(hop, bg=MAU["trang"], highlightbackground=MAU["vien"], highlightthickness=1)
+        khung.pack(fill="both", expand=True, padx=18, pady=(0, 14))
+        toolbar = tk.Frame(khung, bg=MAU["trang"])
+        toolbar.pack(fill="x", padx=10, pady=10)
+
+        cot = ("maTaiLieu", "loaiNoiDung", "tieuDe", "tenFile", "kichThuoc", "gridFsId", "createdAt")
+        tree_tl = ttk.Treeview(khung, columns=cot, show="headings")
+        for c, w in zip(cot, (140, 90, 220, 180, 90, 180, 120)):
+            tree_tl.heading(c, text=c)
+            tree_tl.column(c, width=w, minwidth=80, anchor="w")
+        tree_tl.pack(fill="both", expand=True, padx=10, pady=(0, 10))
+
+        local_docs = {}
+
+        def tai():
+            for iid in tree_tl.get_children():
+                tree_tl.delete(iid)
+            local_docs.clear()
+            try:
+                docs = list(self.db["TaiLieu"].find(
+                    {"loaiDoiTuong": loai_doi_tuong, "maDoiTuong": ma_doi_tuong}
+                ).sort("createdAt", DESCENDING).limit(500))
+            except PyMongoError as exc:
+                messagebox.showerror("Lỗi đọc tài liệu", str(exc), parent=hop)
+                return
+            for d in docs:
+                iid = str(d.get("_id"))
+                local_docs[iid] = d
+                tree_tl.insert("", "end", iid=iid, values=(
+                    hien_thi_gia_tri(d.get("maTaiLieu")), hien_thi_gia_tri(d.get("loaiNoiDung")),
+                    hien_thi_gia_tri(d.get("tieuDe")), hien_thi_gia_tri(d.get("tenFile")),
+                    hien_thi_gia_tri(d.get("kichThuoc")), hien_thi_gia_tri(d.get("gridFsId")),
+                    hien_thi_gia_tri(d.get("createdAt")),
+                ))
+
+        def chon_doc():
+            sel = tree_tl.selection()
+            if not sel:
+                messagebox.showinfo("Chưa chọn", "Chọn một tài liệu.", parent=hop)
+                return None
+            return local_docs.get(sel[0])
+
+        def them_moi():
+            self.mo_form_tai_lieu(loai_doi_tuong, ma_doi_tuong, None, on_saved=tai)
+
+        def mo_file():
+            d = chon_doc()
+            if not d:
+                return
+            # tái dùng logic bằng cách giả lập tree selection
+            self.documents_by_iid[str(d["_id"])] = d
+            fake = ttk.Treeview(hop)
+            fake.insert("", "end", iid=str(d["_id"]), values=())
+            fake.selection_set(str(d["_id"]))
+            self.mo_file_tai_lieu(fake)
+            fake.destroy()
+
+        def tai_ve():
+            d = chon_doc()
+            if not d:
+                return
+            self.documents_by_iid[str(d["_id"])] = d
+            fake = ttk.Treeview(hop)
+            fake.insert("", "end", iid=str(d["_id"]), values=())
+            fake.selection_set(str(d["_id"]))
+            self.tai_file_tai_lieu(fake)
+            fake.destroy()
+
+        def xoa():
+            d = chon_doc()
+            if not d:
+                return
+            if not messagebox.askyesno("Xác nhận xóa", "Xóa metadata tài liệu và file GridFS (nếu có)?", parent=hop):
+                return
+            try:
+                gid = self._gridfs_id_tu_doc(d)
+                if gid and self.fs.exists(gid):
+                    self.fs.delete(gid)
+                self.db["TaiLieu"].delete_one({"_id": d["_id"]})
+                tai()
+            except Exception as exc:
+                messagebox.showerror("Lỗi xóa", str(exc), parent=hop)
+
+        tk.Button(toolbar, text="+ Thêm tài liệu", command=them_moi, bg=MAU["xanh"], fg="white", relief="flat",
+                  padx=10, pady=7, cursor="hand2").pack(side="left")
+        tk.Button(toolbar, text="Mở file", command=mo_file, bg="#EEF7F1", fg=MAU["xanh_la"], relief="flat",
+                  padx=10, pady=7, cursor="hand2").pack(side="left", padx=6)
+        tk.Button(toolbar, text="Tải về", command=tai_ve, bg="#EEF4FB", fg=MAU["xanh_dam"], relief="flat",
+                  padx=10, pady=7, cursor="hand2").pack(side="left", padx=6)
+        tk.Button(toolbar, text="Xóa", command=xoa, bg="#FCEEEE", fg=MAU["do"], relief="flat",
+                  padx=10, pady=7, cursor="hand2").pack(side="left", padx=6)
+        tk.Button(toolbar, text="Làm mới", command=tai, bg="#EEF1F4", fg=MAU["chu"], relief="flat",
+                  padx=10, pady=7, cursor="hand2").pack(side="left", padx=6)
+
+        tai()
+
+    def mo_form_tai_lieu(self, loai_doi_tuong, ma_doi_tuong, doc_cu=None, on_saved=None):
+        hop = tk.Toplevel(self)
+        hop.title("Thêm tài liệu đính kèm")
+        hop.geometry("620x620")
+        hop.minsize(560, 520)
+        hop.configure(bg=MAU["trang"])
+        hop.transient(self)
+        hop.grab_set()
+
+        tk.Label(hop, text="THÊM TÀI LIỆU / FILE (PHI CẤU TRÚC)", bg=MAU["trang"], fg=MAU["chu"],
+                 font=("Segoe UI", 14, "bold")).pack(anchor="w", padx=22, pady=(18, 4))
+        tk.Label(hop, text=f"Liên kết tới: {loai_doi_tuong} / {ma_doi_tuong}. File sẽ lưu vào GridFS, metadata lưu vào collection TaiLieu.",
+                 bg=MAU["trang"], fg=MAU["chu_phu"], font=("Segoe UI", 9), wraplength=560, justify="left").pack(anchor="w", padx=22, pady=(0, 10))
+
+        form = tk.Frame(hop, bg=MAU["trang"])
+        form.pack(fill="both", expand=True, padx=22)
+
+        def row(label, r):
+            tk.Label(form, text=label, bg=MAU["trang"], fg=MAU["chu"], font=("Segoe UI", 9, "bold")).grid(row=r*2, column=0, sticky="w", pady=(6,3))
+            e = ttk.Entry(form)
+            e.grid(row=r*2+1, column=0, sticky="ew", ipady=3)
+            return e
+
+        form.grid_columnconfigure(0, weight=1)
+        e_ma = row("Mã tài liệu *", 0)
+        e_ma.insert(0, tao_ma_tai_lieu())
+        e_tieu_de = row("Tiêu đề *", 1)
+        e_loai = row("Loại nội dung (image/pdf/note/log/file)", 2)
+        e_loai.insert(0, "file")
+        e_tags = row("Tags (phân cách dấu phẩy)", 3)
+        e_ghi_chu = row("Nội dung text / ghi chú (tùy chọn)", 4)
+
+        file_state = {"path": None, "name": None, "mime": None, "size": None}
+        lbl_file = tk.Label(form, text="Chưa chọn file (có thể bỏ trống nếu chỉ lưu ghi chú).", bg=MAU["trang"], fg=MAU["chu_phu"], font=("Segoe UI", 9))
+        lbl_file.grid(row=14, column=0, sticky="w", pady=(10, 4))
+
+        def chon_file():
+            p = filedialog.askopenfilename(title="Chọn file đính kèm")
+            if not p:
+                return
+            pth = Path(p)
+            mime = mimetypes.guess_type(pth.name)[0] or "application/octet-stream"
+            file_state.update({"path": str(pth), "name": pth.name, "mime": mime, "size": pth.stat().st_size})
+            lbl_file.configure(text=f"File: {pth.name} ({file_state['size']} bytes, {mime})", fg=MAU["xanh_la"])
+            if not e_tieu_de.get().strip():
+                e_tieu_de.insert(0, pth.stem)
+            e_loai.delete(0, "end")
+            e_loai.insert(0, xac_dinh_loai_noi_dung(pth.name, mime))
+
+        tk.Button(form, text="Chọn file...", command=chon_file, bg=MAU["xanh_sang"], fg=MAU["xanh_dam"], relief="flat",
+                  padx=12, pady=7, cursor="hand2").grid(row=15, column=0, sticky="w", pady=(0, 8))
+
+        def luu():
+            ma_tl = e_ma.get().strip()
+            loai_dt = e_loai_dt.get().strip()
+            ma_dt = e_ma_dt.get().strip()
+            tieu_de = e_tieu_de.get().strip()
+            if not ma_tl or not tieu_de or not loai_dt or not ma_dt:
+                messagebox.showwarning("Thiếu thông tin", "Mã tài liệu, loại đối tượng, mã đối tượng và tiêu đề là bắt buộc.", parent=hop)
+                return
+            tags = [t.strip() for t in e_tags.get().split(",") if t.strip()]
+            gridfs_id = None
+            ten_file = None
+            mime_type = None
+            kich_thuoc = None
+            try:
+                if file_state["path"]:
+                    with open(file_state["path"], "rb") as f:
+                        gridfs_id = self.fs.put(
+                            f,
+                            filename=file_state["name"],
+                            contentType=file_state["mime"],
+                            metadata={
+                                "loaiDoiTuong": loai_dt,
+                                "maDoiTuong": ma_dt,
+                                "maTaiLieu": ma_tl,
+                            },
+                        )
+                    ten_file = file_state["name"]
+                    mime_type = file_state["mime"]
+                    kich_thuoc = file_state["size"]
+                now = utc_now()
+                doc = {
+                    "maTaiLieu": ma_tl,
+                    "loaiDoiTuong": loai_dt,
+                    "maDoiTuong": ma_dt,
+                    "loaiNoiDung": e_loai.get().strip() or ("file" if gridfs_id else "note"),
+                    "tieuDe": tieu_de,
+                    "tenFile": ten_file,
+                    "mimeType": mime_type,
+                    "kichThuoc": kich_thuoc,
+                    "gridFsId": gridfs_id,
+                    "noiDungText": e_ghi_chu.get().strip() or None,
+                    "tags": tags,
+                    "nguoiTao": (self.tai_khoan_hien_tai or {}).get("tenDangNhap"),
+                    "createdAt": now,
+                    "updatedAt": now,
+                }
+                self.db["TaiLieu"].insert_one(doc)
+            except DuplicateKeyError:
+                messagebox.showerror("Trùng mã", "Mã tài liệu đã tồn tại.", parent=hop)
+                return
+            except Exception as exc:
+                messagebox.showerror("Lỗi lưu tài liệu", str(exc), parent=hop)
+                return
+            hop.destroy()
+            if on_saved:
+                on_saved()
+            messagebox.showinfo("Thành công", "Đã lưu tài liệu. Metadata nằm trong TaiLieu, file nhị phân nằm trong GridFS.", parent=self)
+
+        nut = tk.Frame(hop, bg=MAU["trang"])
+        nut.pack(fill="x", padx=22, pady=16)
+        tk.Button(nut, text="Hủy", command=hop.destroy, bg="#EEF1F4", fg=MAU["chu"], relief="flat", padx=16, pady=9).pack(side="right", padx=(8,0))
+        tk.Button(nut, text="Lưu tài liệu", command=luu, bg=MAU["xanh"], fg="white", relief="flat", padx=16, pady=9).pack(side="right")
 
     def mo_form_du_lieu(self, ma, hanh_dong, doc_cu=None):
         cfg = MODULES[ma]
@@ -1026,6 +1441,23 @@ class UngDungThoiTrang(tk.Tk):
             except ValueError as exc:
                 messagebox.showwarning("Dữ liệu chưa hợp lệ", str(exc), parent=hop)
                 return
+            # Chuẩn hóa dữ liệu phi cấu trúc (TaiLieu) khi dùng form chung
+            if ma == "tai_lieu":
+                gid = du_lieu.get("gridFsId")
+                if isinstance(gid, str) and gid.strip():
+                    try:
+                        du_lieu["gridFsId"] = ObjectId(gid.strip())
+                    except Exception:
+                        messagebox.showwarning("GridFS ID không hợp lệ", "gridFsId phải là ObjectId hợp lệ hoặc để trống.", parent=hop)
+                        return
+                elif not gid:
+                    du_lieu.pop("gridFsId", None)
+                tags = du_lieu.get("tags")
+                if isinstance(tags, str):
+                    du_lieu["tags"] = [t.strip() for t in tags.split(",") if t.strip()]
+                elif tags is None:
+                    du_lieu["tags"] = []
+
             now = utc_now()
             try:
                 collection = self.db[cfg["collection"]]
@@ -1033,6 +1465,7 @@ class UngDungThoiTrang(tk.Tk):
                     du_lieu["updatedAt"] = now
                     cac_truong = {f[0] for f in cfg["fields"]}
                     can_xoa = {key: "" for key in cac_truong if key not in du_lieu}
+                    # Với TaiLieu, cho phép xóa gridFsId/noiDungText khi bỏ trống
                     cap_nhat = {"$set": du_lieu}
                     if can_xoa:
                         cap_nhat["$unset"] = can_xoa
