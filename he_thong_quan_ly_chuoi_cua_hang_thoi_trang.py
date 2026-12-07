@@ -319,6 +319,15 @@ def chuyen_gia_tri(field_def, raw: str):
                 except ValueError:
                     continue
             raise ValueError(f"'{label}' phải có dạng YYYY-MM-DD hoặc DD/MM/YYYY.")
+        if kind == "json_list":
+            import json
+            try:
+                parsed = json.loads(value)
+            except Exception as exc:
+                raise ValueError(f"'{label}' phải là JSON array hợp lệ. Ví dụ: [{{\"maSKU\":\"SKU01\",\"soLuong\":1}}]") from exc
+            if not isinstance(parsed, list):
+                raise ValueError(f"'{label}' phải là JSON array (bắt đầu bằng [ ... ]).")
+            return parsed
         return value
     except ValueError as exc:
         if str(exc).startswith("'") or str(exc).startswith("Trường"):
@@ -335,6 +344,13 @@ def hien_thi_gia_tri(value: Any) -> str:
         return "Có" if value else "Không"
     if isinstance(value, ObjectId):
         return str(value)
+    if isinstance(value, list):
+        # hiển thị gọn cho mảng nhúng (chi tiết/biến thể)
+        if len(value) == 0:
+            return "[] (0)"
+        return f"[{len(value)} mục]"
+    if isinstance(value, dict):
+        return "{...}"
     return str(value)
 
 
@@ -394,52 +410,57 @@ class UngDungThoiTrang(tk.Tk):
         self.style.configure("TEntry", padding=7, font=("Segoe UI", 10))
 
     def tao_index(self):
-        """Tạo index phục vụ mã định danh; không xóa hoặc thay đổi document hiện có."""
-        for cfg in MODULES.values():
-            collection = self.db[cfg["collection"]]
-            key = cfg.get("ma")
-            try:
-                if key:
-                    collection.create_index([(key, ASCENDING)], unique=True, sparse=True)
-                elif cfg["collection"] == "TonKhoChiNhanh":
-                    collection.create_index([("maCN", ASCENDING), ("maSKU", ASCENDING)], unique=True)
-                else:
-                    # Các collection chi tiết có thể có nhiều dòng; cặp khóa giúp tránh nhập trùng.
-                    keys = {
-                        "ChiTietHoaDon": ("maHD", "maSKU"),
-                        "ChiTietPhieuNhap": ("maPhieuNhap", "maSKU"),
-                        "ChiTietChuyenKho": ("maPhieuChuyen", "maSKU"),
-                        "ChiTietKiemKe": ("maPhieuKK", "maSKU"),
-                    }.get(cfg["collection"])
-                    if keys:
-                        collection.create_index([(keys[0], ASCENDING), (keys[1], ASCENDING)], unique=True)
-            except PyMongoError as exc:
-                print(f"Không tạo được index cho {cfg['collection']}: {exc}")
-        for collection_name, field_name in (
-            ("BienTheSanPham", "maVach"),
-            ("NhanVien", "cccd"),
-            ("KhachHang", "sdt"),
-        ):
-            try:
-                self.db[collection_name].create_index([(field_name, ASCENDING)], unique=True, sparse=True)
-            except PyMongoError as exc:
-                print(f"Không tạo được index duy nhất {collection_name}.{field_name}: {exc}")
-        try:
-            self.db["TaiKhoan"].create_index([("tenDangNhap", ASCENDING)], unique=True)
-            self.db["TaiKhoan"].create_index([("email", ASCENDING)], unique=True)
-        except PyMongoError as exc:
-            print(f"Không tạo được index cho TaiKhoan: {exc}")
+        """Tạo index theo mô hình báo cáo (4 loại: _id mặc định, đơn, hỗn hợp, duy nhất) + index cho phần mở rộng."""
+        db = self.db
+        index_specs = [
+            # Danh mục / thực thể dùng chung (Reference)
+            ("ChiNhanh", [("maCN", ASCENDING)], {"unique": True, "sparse": True}),
+            ("ChucVu", [("maCV", ASCENDING)], {"unique": True, "sparse": True}),
+            ("HangThanhVien", [("maHang", ASCENDING)], {"unique": True, "sparse": True}),
+            ("DanhMuc", [("maDanhMuc", ASCENDING)], {"unique": True, "sparse": True}),
+            ("NhaCungCap", [("maNCC", ASCENDING)], {"unique": True, "sparse": True}),
+            ("NhanVien", [("maNV", ASCENDING)], {"unique": True, "sparse": True}),
+            ("NhanVien", [("cccd", ASCENDING)], {"unique": True, "sparse": True}),  # unique (báo cáo)
+            ("NhanVien", [("maCN", ASCENDING), ("maCV", ASCENDING)], {}),  # compound
+            ("KhachHang", [("maKH", ASCENDING)], {"unique": True, "sparse": True}),
+            ("KhachHang", [("sdt", ASCENDING)], {"unique": True, "sparse": True}),  # unique (báo cáo)
+            ("KhachHang", [("maHang", ASCENDING)], {}),  # single (báo cáo)
 
-        # Index cho lớp dữ liệu phi cấu trúc (metadata hợp nhất + liên kết nghiệp vụ)
-        try:
-            self.db["TaiLieu"].create_index([("maTaiLieu", ASCENDING)], unique=True, sparse=True)
-            self.db["TaiLieu"].create_index([("loaiDoiTuong", ASCENDING), ("maDoiTuong", ASCENDING), ("createdAt", DESCENDING)])
-            self.db["TaiLieu"].create_index([("loaiNoiDung", ASCENDING)])
-            self.db["TaiLieu"].create_index([("tags", ASCENDING)])
-            self.db["TaiLieu"].create_index([("gridFsId", ASCENDING)])
-        except PyMongoError as exc:
-            print(f"Không tạo được index cho TaiLieu: {exc}")
+            # Collection nhúng cha-con theo báo cáo
+            ("SanPham", [("maSP", ASCENDING)], {"unique": True, "sparse": True}),
+            ("SanPham", [("maDanhMuc", ASCENDING), ("trangThai", ASCENDING)], {}),  # compound
+            ("SanPham", [("bienThe.maSKU", ASCENDING)], {"sparse": True}),  # index trên khóa trong mảng nhúng
+            ("HoaDon", [("maHD", ASCENDING)], {"unique": True, "sparse": True}),
+            ("HoaDon", [("maCN", ASCENDING), ("ngayLap", DESCENDING)], {}),  # compound
+            ("HoaDon", [("maKH", ASCENDING), ("ngayLap", DESCENDING)], {}),
+            ("HoaDon", [("chiTiet.maSKU", ASCENDING)], {"sparse": True}),
+            ("PhieuNhap", [("maPhieuNhap", ASCENDING)], {"unique": True, "sparse": True}),
+            ("PhieuNhap", [("maCN", ASCENDING), ("ngayNhap", DESCENDING)], {}),
+            ("PhieuChuyenKho", [("maPhieuChuyen", ASCENDING)], {"unique": True, "sparse": True}),
+            ("PhieuChuyenKho", [("maCNXuat", ASCENDING), ("ngayXuat", DESCENDING)], {}),
+            ("PhieuKiemKe", [("maPhieuKK", ASCENDING)], {"unique": True, "sparse": True}),
+            ("PhieuKiemKe", [("maCN", ASCENDING), ("ngayKiemKe", DESCENDING)], {}),
 
+            # Tồn kho độc lập (báo cáo)
+            ("TonKhoChiNhanh", [("maCN", ASCENDING), ("maSKU", ASCENDING)], {"unique": True}),
+            ("TonKhoChiNhanh", [("maSKU", ASCENDING)], {}),
+
+            # Tài khoản hệ thống
+            ("TaiKhoan", [("tenDangNhap", ASCENDING)], {"unique": True}),
+            ("TaiKhoan", [("email", ASCENDING)], {"unique": True}),
+
+            # Mở rộng phi cấu trúc (metadata hợp nhất + GridFS)
+            ("TaiLieu", [("maTaiLieu", ASCENDING)], {"unique": True, "sparse": True}),
+            ("TaiLieu", [("loaiDoiTuong", ASCENDING), ("maDoiTuong", ASCENDING), ("createdAt", DESCENDING)], {}),
+            ("TaiLieu", [("loaiNoiDung", ASCENDING)], {}),
+            ("TaiLieu", [("tags", ASCENDING)], {}),
+            ("TaiLieu", [("gridFsId", ASCENDING)], {}),
+        ]
+        for coll, keys, opts in index_specs:
+            try:
+                db[coll].create_index(keys, **opts)
+            except PyMongoError as exc:
+                print(f"Không tạo được index cho {coll} {keys}: {exc}")
     def xoa_man_hinh(self):
         if self.khung_hien_tai is not None:
             self.khung_hien_tai.destroy()
@@ -1427,6 +1448,9 @@ class UngDungThoiTrang(tk.Tk):
                     val = val.strftime("%Y-%m-%d")
                 elif isinstance(val, bool):
                     val = "true" if val else "false"
+                elif isinstance(val, (list, dict)):
+                    import json
+                    val = json.dumps(val, ensure_ascii=False)
                 ent.insert(0, str(val))
             entries[key] = ent
 
