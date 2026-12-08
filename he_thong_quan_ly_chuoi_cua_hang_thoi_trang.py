@@ -69,26 +69,24 @@ MAU = {
 def truong(ma: str, nhan: str, kieu: str = "text", bat_buoc: bool = False):
     return (ma, nhan, kieu, bat_buoc)
 
+# Mô hình đúng theo báo cáo Chương 3: 18 bảng nguồn -> 13 collection đích.
+# 5 cặp cha-chi tiết được nhúng (Embedded): SanPham.bienThe, HoaDon.chiTiet,
+# PhieuNhap.chiTiet, PhieuChuyenKho.chiTiet, PhieuKiemKe.chiTiet.
+# Các collection dùng chung giữ riêng và liên kết bằng mã tham chiếu (Reference).
+# TonKhoChiNhanh giữ độc lập (cặp chi nhánh - SKU).
 MODULES: dict[str, dict[str, Any]] = {
-        "hoa_don": {
+    "hoa_don": {
         "nhom": "BÁN HÀNG", "ten": "Hóa đơn", "collection": "HoaDon", "ma": "maHD",
-        "mo_ta": "Quản lý hóa đơn bán hàng tại các chi nhánh.", "nut_them": "Thêm hóa đơn",
+        "mo_ta": "Quản lý hóa đơn bán hàng (nhúng chi tiết dòng hàng theo báo cáo).", "nut_them": "Thêm hóa đơn",
         "fields": [truong("maHD", "Mã hóa đơn", "text", True), truong("maCN", "Mã chi nhánh", "text", True),
                    truong("maNV", "Mã nhân viên", "text", True), truong("maKH", "Mã khách hàng"),
                    truong("maHDGoc", "Mã hóa đơn gốc / đổi trả"), truong("ngayLap", "Ngày lập (YYYY-MM-DD)", "date", True),
                    truong("tongTienHang", "Tổng tiền hàng", "decimal"), truong("chietKhau", "Chiết khấu", "decimal"),
                    truong("tongThanhToan", "Tổng thanh toán", "decimal"), truong("phuongThucTT", "Phương thức thanh toán"),
                    truong("trangThai", "Trạng thái (mã số)", "int"),
-                   truong("ghiChu", "Ghi chú đơn hàng / đổi trả")],
+                   truong("ghiChu", "Ghi chú đơn hàng / đổi trả"),
+                   truong("chiTiet", "Chi tiết hóa đơn (JSON mảng: maSKU,soLuong,donGiaBan,giamGiaDong)", "json_list")],
         "hien": ["maHD", "maKH", "maNV", "maCN", "tongThanhToan", "trangThai"],
-    },
-    "chi_tiet_hoa_don": {
-        "nhom": "BÁN HÀNG", "ten": "Chi tiết hóa đơn", "collection": "ChiTietHoaDon", "ma": None,
-        "mo_ta": "Các sản phẩm và số lượng thuộc từng hóa đơn.", "nut_them": "Thêm chi tiết hóa đơn",
-        "fields": [truong("maHD", "Mã hóa đơn", "text", True), truong("maSKU", "Mã SKU", "text", True),
-                   truong("soLuong", "Số lượng", "int", True), truong("donGiaBan", "Đơn giá bán", "decimal", True),
-                   truong("giamGiaDong", "Giảm giá dòng", "decimal")],
-        "hien": ["maHD", "maSKU", "soLuong", "donGiaBan", "giamGiaDong"],
     },
     "khach_hang": {
         "nhom": "BÁN HÀNG", "ten": "Khách hàng", "collection": "KhachHang", "ma": "maKH",
@@ -108,22 +106,15 @@ MODULES: dict[str, dict[str, Any]] = {
     },
     "san_pham": {
         "nhom": "SẢN PHẨM", "ten": "Sản phẩm", "collection": "SanPham", "ma": "maSP",
-        "mo_ta": "Thông tin sản phẩm và danh mục phân loại.", "nut_them": "Thêm sản phẩm",
+        "mo_ta": "Thông tin sản phẩm (nhúng biến thể SKU theo báo cáo).", "nut_them": "Thêm sản phẩm",
         "fields": [truong("maSP", "Mã sản phẩm", "text", True), truong("maDanhMuc", "Mã danh mục", "int", True),
                    truong("tenSP", "Tên sản phẩm", "text", True), truong("chatLieu", "Chất liệu"),
                    truong("trangThai", "Trạng thái (true/false)", "bool"),
                    truong("moTaChiTiet", "Mô tả chi tiết"),
                    truong("tags", "Từ khóa / Tags (cách nhau dấu phẩy)", "tags"),
-                   truong("ghiChuBaoQuan", "Hướng dẫn bảo quản")],
+                   truong("ghiChuBaoQuan", "Hướng dẫn bảo quản"),
+                   truong("bienThe", "Biến thể SKU (JSON mảng: maSKU,maVach,mauSac,size,giaVonChuan,giaNiemYet)", "json_list")],
         "hien": ["maSP", "tenSP", "maDanhMuc", "chatLieu", "tags", "trangThai"],
-    },
-    "bien_the": {
-        "nhom": "SẢN PHẨM", "ten": "Biến thể sản phẩm", "collection": "BienTheSanPham", "ma": "maSKU",
-        "mo_ta": "Quản lý SKU, màu sắc, kích cỡ và giá bán.", "nut_them": "Thêm biến thể",
-        "fields": [truong("maSKU", "Mã SKU", "text", True), truong("maSP", "Mã sản phẩm", "text", True),
-                   truong("maVach", "Mã vạch"), truong("mauSac", "Màu sắc"), truong("size", "Kích cỡ"),
-                   truong("giaVonChuan", "Giá vốn chuẩn", "decimal"), truong("giaNiemYet", "Giá niêm yết", "decimal")],
-        "hien": ["maSKU", "maSP", "maVach", "mauSac", "size", "giaNiemYet"],
     },
     "danh_muc": {
         "nhom": "SẢN PHẨM", "ten": "Danh mục sản phẩm", "collection": "DanhMuc", "ma": "maDanhMuc",
@@ -134,7 +125,7 @@ MODULES: dict[str, dict[str, Any]] = {
     },
     "ton_kho": {
         "nhom": "KHO VẬN", "ten": "Tồn kho chi nhánh", "collection": "TonKhoChiNhanh", "ma": None,
-        "mo_ta": "Theo dõi số lượng từng SKU tại mỗi chi nhánh.", "nut_them": "Thêm dòng tồn kho",
+        "mo_ta": "Theo dõi số lượng từng SKU tại mỗi chi nhánh (collection độc lập theo báo cáo).", "nut_them": "Thêm dòng tồn kho",
         "fields": [truong("maCN", "Mã chi nhánh", "text", True), truong("maSKU", "Mã SKU", "text", True),
                    truong("soLuongTon", "Số lượng tồn", "int", True), truong("soLuongDangChuyen", "Số lượng đang chuyển", "int"),
                    truong("dinhMucMin", "Định mức tối thiểu", "int"), truong("giaVonBinhQuan", "Giá vốn bình quân", "decimal")],
@@ -142,53 +133,33 @@ MODULES: dict[str, dict[str, Any]] = {
     },
     "phieu_nhap": {
         "nhom": "KHO VẬN", "ten": "Phiếu nhập hàng", "collection": "PhieuNhap", "ma": "maPhieuNhap",
-        "mo_ta": "Thông tin phiếu nhập hàng từ nhà cung cấp.", "nut_them": "Thêm phiếu nhập",
+        "mo_ta": "Phiếu nhập hàng từ nhà cung cấp (nhúng chi tiết theo báo cáo).", "nut_them": "Thêm phiếu nhập",
         "fields": [truong("maPhieuNhap", "Mã phiếu nhập", "text", True), truong("maCN", "Mã chi nhánh", "text", True),
                    truong("maNCC", "Mã nhà cung cấp", "text", True), truong("maNV", "Mã nhân viên", "text", True),
                    truong("ngayNhap", "Ngày nhập (YYYY-MM-DD)", "date", True), truong("tongTienNhap", "Tổng tiền nhập", "decimal"),
-                   truong("trangThai", "Trạng thái (mã số)", "int")],
+                   truong("trangThai", "Trạng thái (mã số)", "int"),
+                   truong("chiTiet", "Chi tiết phiếu nhập (JSON mảng: maSKU,soLuongNhap,donGiaNhap)", "json_list")],
         "hien": ["maPhieuNhap", "maCN", "maNCC", "maNV", "ngayNhap", "tongTienNhap", "trangThai"],
-    },
-    "chi_tiet_phieu_nhap": {
-        "nhom": "KHO VẬN", "ten": "Chi tiết phiếu nhập", "collection": "ChiTietPhieuNhap", "ma": None,
-        "mo_ta": "Các SKU và số lượng trong từng phiếu nhập.", "nut_them": "Thêm chi tiết phiếu nhập",
-        "fields": [truong("maPhieuNhap", "Mã phiếu nhập", "text", True), truong("maSKU", "Mã SKU", "text", True),
-                   truong("soLuongNhap", "Số lượng nhập", "int", True), truong("donGiaNhap", "Đơn giá nhập", "decimal", True)],
-        "hien": ["maPhieuNhap", "maSKU", "soLuongNhap", "donGiaNhap"],
     },
     "chuyen_kho": {
         "nhom": "KHO VẬN", "ten": "Phiếu chuyển kho", "collection": "PhieuChuyenKho", "ma": "maPhieuChuyen",
-        "mo_ta": "Quản lý phiếu chuyển hàng giữa các chi nhánh.", "nut_them": "Thêm phiếu chuyển kho",
+        "mo_ta": "Phiếu chuyển hàng giữa các chi nhánh (nhúng chi tiết theo báo cáo).", "nut_them": "Thêm phiếu chuyển kho",
         "fields": [truong("maPhieuChuyen", "Mã phiếu chuyển", "text", True), truong("maCNXuat", "Mã chi nhánh xuất", "text", True),
                    truong("maCNNhap", "Mã chi nhánh nhận", "text", True), truong("maNVXuat", "Mã nhân viên xuất", "text", True),
                    truong("maNVNhan", "Mã nhân viên nhận"), truong("ngayXuat", "Ngày xuất (YYYY-MM-DD)", "date", True),
-                   truong("ngayNhan", "Ngày nhận (YYYY-MM-DD)", "date"), truong("trangThai", "Trạng thái (mã số)", "int")],
+                   truong("ngayNhan", "Ngày nhận (YYYY-MM-DD)", "date"), truong("trangThai", "Trạng thái (mã số)", "int"),
+                   truong("chiTiet", "Chi tiết chuyển kho (JSON mảng: maSKU,soLuongXuat,soLuongThucNhan,ghiChuLech)", "json_list")],
         "hien": ["maPhieuChuyen", "maCNXuat", "maCNNhap", "maNVXuat", "ngayXuat", "trangThai"],
-    },
-    "chi_tiet_chuyen_kho": {
-        "nhom": "KHO VẬN", "ten": "Chi tiết chuyển kho", "collection": "ChiTietChuyenKho", "ma": None,
-        "mo_ta": "Chi tiết SKU xuất và số lượng thực nhận.", "nut_them": "Thêm chi tiết chuyển kho",
-        "fields": [truong("maPhieuChuyen", "Mã phiếu chuyển", "text", True), truong("maSKU", "Mã SKU", "text", True),
-                   truong("soLuongXuat", "Số lượng xuất", "int", True), truong("soLuongThucNhan", "Số lượng thực nhận", "int"),
-                   truong("ghiChuLech", "Ghi chú chênh lệch")],
-        "hien": ["maPhieuChuyen", "maSKU", "soLuongXuat", "soLuongThucNhan", "ghiChuLech"],
     },
     "kiem_ke": {
         "nhom": "KHO VẬN", "ten": "Phiếu kiểm kê", "collection": "PhieuKiemKe", "ma": "maPhieuKK",
-        "mo_ta": "Thông tin các đợt kiểm kê tại chi nhánh.", "nut_them": "Thêm phiếu kiểm kê",
+        "mo_ta": "Phiếu kiểm kê tại chi nhánh (nhúng chi tiết theo báo cáo).", "nut_them": "Thêm phiếu kiểm kê",
         "fields": [truong("maPhieuKK", "Mã phiếu kiểm kê", "text", True), truong("maCN", "Mã chi nhánh", "text", True),
                    truong("maNV", "Mã nhân viên", "text", True), truong("ngayKiemKe", "Ngày kiểm kê (YYYY-MM-DD)", "date", True),
                    truong("trangThai", "Trạng thái (mã số)", "int"),
-                   truong("ghiChu", "Ghi chú đợt kiểm kê")],
+                   truong("ghiChu", "Ghi chú đợt kiểm kê"),
+                   truong("chiTiet", "Chi tiết kiểm kê (JSON mảng: maSKU,tonHeThong,tonThucTe,lyDoLech)", "json_list")],
         "hien": ["maPhieuKK", "maCN", "maNV", "ngayKiemKe", "trangThai"],
-    },
-    "chi_tiet_kiem_ke": {
-        "nhom": "KHO VẬN", "ten": "Chi tiết kiểm kê", "collection": "ChiTietKiemKe", "ma": None,
-        "mo_ta": "Số lượng hệ thống, số lượng thực tế và lý do chênh lệch.", "nut_them": "Thêm chi tiết kiểm kê",
-        "fields": [truong("maPhieuKK", "Mã phiếu kiểm kê", "text", True), truong("maSKU", "Mã SKU", "text", True),
-                   truong("tonHeThong", "Tồn hệ thống", "int", True), truong("tonThucTe", "Tồn thực tế", "int", True),
-                   truong("lyDoLech", "Lý do chênh lệch")],
-        "hien": ["maPhieuKK", "maSKU", "tonHeThong", "tonThucTe", "lyDoLech"],
     },
     "nhan_vien": {
         "nhom": "DANH MỤC HỆ THỐNG", "ten": "Nhân viên", "collection": "NhanVien", "ma": "maNV",
@@ -304,7 +275,16 @@ def chuyen_gia_tri(field_def, raw: str):
                     continue
             raise ValueError(f"'{label}' phải có dạng YYYY-MM-DD hoặc DD/MM/YYYY.")
         if kind == "tags":
-                return [t.strip().lower() for t in value.split(",") if t.strip()]
+            return [t.strip().lower() for t in value.split(",") if t.strip()]
+        if kind == "json_list":
+            import json as _json
+            try:
+                parsed = _json.loads(value)
+            except Exception as exc:
+                raise ValueError(f"'{label}' phải là JSON array hợp lệ. Ví dụ: [{{\"maSKU\":\"SKU0001\",\"soLuong\":1}}]") from exc
+            if not isinstance(parsed, list):
+                raise ValueError(f"'{label}' phải là JSON array (bắt đầu bằng [ ... ]).")
+            return parsed
         return value
     except ValueError as exc:
         if str(exc).startswith("'") or str(exc).startswith("Trường"):
@@ -322,7 +302,14 @@ def hien_thi_gia_tri(value: Any) -> str:
     if isinstance(value, ObjectId):
         return str(value)
     if isinstance(value, list):
+        # Mảng nhúng (bienThe/chiTiet) hiển thị gọn, đúng tinh thần document nhúng báo cáo.
+        if len(value) == 0:
+            return "[] (0)"
+        if isinstance(value[0], dict):
+            return f"[{len(value)} mục]"
         return ", ".join(str(x) for x in value)
+    if isinstance(value, dict):
+        return "{...}"
     return str(value)
 
 
@@ -382,51 +369,68 @@ class UngDungThoiTrang(tk.Tk):
         self.style.configure("TEntry", padding=7, font=("Segoe UI", 10))
 
     def tao_index(self):
-        """Tạo index phục vụ mã định danh; không xóa hoặc thay đổi document hiện có."""
-        for cfg in MODULES.values():
-            collection = self.db[cfg["collection"]]
-            key = cfg.get("ma")
+        """Tạo index theo báo cáo Ch.3.11 (4 loại: đơn/hỗn hợp/thưa thớt/duy nhất) + index phục vụ app."""
+        db = self.db
+        index_specs = [
+            # 3.11.3.1 NhanVien
+            ("NhanVien", [("maCN", ASCENDING), ("trangThai", ASCENDING)], {}),
+            ("NhanVien", [("cccd", ASCENDING)], {"unique": True, "sparse": True}),
+            # DanhMuc / SanPham
+            ("DanhMuc", [("maDanhMucCha", ASCENDING)], {}),
+            ("SanPham", [("maDanhMuc", ASCENDING), ("trangThai", ASCENDING)], {}),
+            # 3.11.3.3 KhachHang
+            ("KhachHang", [("maHang", ASCENDING)], {}),
+            ("KhachHang", [("sdt", ASCENDING)], {"unique": True, "sparse": True}),
+            # 3.11.3.4 HoaDon
+            ("HoaDon", [("maCN", ASCENDING), ("ngayLap", DESCENDING)], {}),
+            ("HoaDon", [("maNV", ASCENDING), ("ngayLap", DESCENDING)], {}),
+            ("HoaDon", [("maKH", ASCENDING), ("ngayLap", DESCENDING)], {}),
+            # 3.11.3.5 PhieuChuyenKho
+            ("PhieuChuyenKho", [("maCNXuat", ASCENDING), ("ngayXuat", DESCENDING)], {}),
+            ("PhieuChuyenKho", [("maCNNhap", ASCENDING), ("ngayXuat", DESCENDING)], {}),
+            ("PhieuChuyenKho", [("maNVNhan", ASCENDING)], {"sparse": True}),
+            # 3.11.3.6 PhieuNhap
+            ("PhieuNhap", [("maCN", ASCENDING), ("ngayNhap", DESCENDING)], {}),
+            ("PhieuNhap", [("maNCC", ASCENDING), ("ngayNhap", DESCENDING)], {}),
+            # 3.11.3.7 PhieuKiemKe
+            ("PhieuKiemKe", [("maCN", ASCENDING), ("ngayKiemKe", DESCENDING)], {}),
+            # 3.11.3.8 TonKhoChiNhanh
+            ("TonKhoChiNhanh", [("maCN", ASCENDING), ("maSKU", ASCENDING)], {"unique": True}),
+            ("TonKhoChiNhanh", [("maSKU", ASCENDING), ("maCN", ASCENDING)], {}),
+            # Phục vụ tra cứu theo mã nghiệp vụ (khớp _id/mã trong báo cáo + UI)
+            ("ChiNhanh", [("maCN", ASCENDING)], {"unique": True, "sparse": True}),
+            ("ChucVu", [("maCV", ASCENDING)], {"unique": True, "sparse": True}),
+            ("NhanVien", [("maNV", ASCENDING)], {"unique": True, "sparse": True}),
+            ("DanhMuc", [("maDanhMuc", ASCENDING)], {"unique": True, "sparse": True}),
+            ("SanPham", [("maSP", ASCENDING)], {"unique": True, "sparse": True}),
+            ("HangThanhVien", [("maHang", ASCENDING)], {"unique": True, "sparse": True}),
+            ("KhachHang", [("maKH", ASCENDING)], {"unique": True, "sparse": True}),
+            ("NhaCungCap", [("maNCC", ASCENDING)], {"unique": True, "sparse": True}),
+            ("HoaDon", [("maHD", ASCENDING)], {"unique": True, "sparse": True}),
+            ("PhieuChuyenKho", [("maPhieuChuyen", ASCENDING)], {"unique": True, "sparse": True}),
+            ("PhieuNhap", [("maPhieuNhap", ASCENDING)], {"unique": True, "sparse": True}),
+            ("PhieuKiemKe", [("maPhieuKK", ASCENDING)], {"unique": True, "sparse": True}),
+            # Index trên khóa trong mảng nhúng (theo báo cáo: có thể tạo index trên khóa trong document nhúng/mảng)
+            ("SanPham", [("bienThe.maSKU", ASCENDING)], {"sparse": True}),
+            ("HoaDon", [("chiTiet.maSKU", ASCENDING)], {"sparse": True}),
+            ("PhieuNhap", [("chiTiet.maSKU", ASCENDING)], {"sparse": True}),
+            ("PhieuChuyenKho", [("chiTiet.maSKU", ASCENDING)], {"sparse": True}),
+            ("PhieuKiemKe", [("chiTiet.maSKU", ASCENDING)], {"sparse": True}),
+            # Tài khoản hệ thống (phục vụ ứng dụng)
+            ("TaiKhoan", [("tenDangNhap", ASCENDING)], {"unique": True}),
+            ("TaiKhoan", [("email", ASCENDING)], {"unique": True}),
+            # Dữ liệu phi cấu trúc (mở rộng hợp nhất): metadata TaiLieu + GridFS
+            ("TaiLieu", [("maTaiLieu", ASCENDING)], {"unique": True, "sparse": True}),
+            ("TaiLieu", [("loaiDoiTuong", ASCENDING), ("maDoiTuong", ASCENDING), ("createdAt", DESCENDING)], {}),
+            ("TaiLieu", [("loaiNoiDung", ASCENDING)], {}),
+            ("TaiLieu", [("tags", ASCENDING)], {}),
+            ("TaiLieu", [("gridFsId", ASCENDING)], {}),
+        ]
+        for coll, keys, opts in index_specs:
             try:
-                if key:
-                    collection.create_index([(key, ASCENDING)], unique=True, sparse=True)
-                elif cfg["collection"] == "TonKhoChiNhanh":
-                    collection.create_index([("maCN", ASCENDING), ("maSKU", ASCENDING)], unique=True)
-                else:
-                    # Các collection chi tiết có thể có nhiều dòng; cặp khóa giúp tránh nhập trùng.
-                    keys = {
-                        "ChiTietHoaDon": ("maHD", "maSKU"),
-                        "ChiTietPhieuNhap": ("maPhieuNhap", "maSKU"),
-                        "ChiTietChuyenKho": ("maPhieuChuyen", "maSKU"),
-                        "ChiTietKiemKe": ("maPhieuKK", "maSKU"),
-                    }.get(cfg["collection"])
-                    if keys:
-                        collection.create_index([(keys[0], ASCENDING), (keys[1], ASCENDING)], unique=True)
+                db[coll].create_index(keys, **opts)
             except PyMongoError as exc:
-                print(f"Không tạo được index cho {cfg['collection']}: {exc}")
-        for collection_name, field_name in (
-            ("BienTheSanPham", "maVach"),
-            ("NhanVien", "cccd"),
-            ("KhachHang", "sdt"),
-        ):
-            try:
-                self.db[collection_name].create_index([(field_name, ASCENDING)], unique=True, sparse=True)
-            except PyMongoError as exc:
-                print(f"Không tạo được index duy nhất {collection_name}.{field_name}: {exc}")
-        try:
-            self.db["TaiKhoan"].create_index([("tenDangNhap", ASCENDING)], unique=True)
-            self.db["TaiKhoan"].create_index([("email", ASCENDING)], unique=True)
-        except PyMongoError as exc:
-            print(f"Không tạo được index cho TaiKhoan: {exc}")
-
-        # Index cho lớp dữ liệu phi cấu trúc (metadata hợp nhất + GridFS)
-        try:
-            self.db["TaiLieu"].create_index([("maTaiLieu", ASCENDING)], unique=True, sparse=True)
-            self.db["TaiLieu"].create_index([("loaiDoiTuong", ASCENDING), ("maDoiTuong", ASCENDING), ("createdAt", DESCENDING)])
-            self.db["TaiLieu"].create_index([("loaiNoiDung", ASCENDING)])
-            self.db["TaiLieu"].create_index([("tags", ASCENDING)])
-            self.db["TaiLieu"].create_index([("gridFsId", ASCENDING)])
-        except PyMongoError as exc:
-            print(f"Không tạo được index cho TaiLieu: {exc}")
+                print(f"Không tạo được index cho {coll} {keys}: {exc}")
 
         text_indexes = {
             "SanPham": (
@@ -1097,6 +1101,10 @@ class UngDungThoiTrang(tk.Tk):
             font=("Segoe UI", 9, "bold"), padx=12, pady=7,
         )
         nut_tim_db.pack(side="left", padx=(8, 0))
+        if ma == "ton_kho":
+            tk.Button(toolbar, text="Tra tồn (CN+SKU)", command=lambda: self.tra_cuu_ton_kho_chi_nhanh(tim.get()),
+                      bg="#EEF7F1", fg=MAU["xanh_la"], relief="flat", cursor="hand2",
+                      font=("Segoe UI", 9), padx=10, pady=7).pack(side="left", padx=(8, 0))
 
         nut_them = tk.Button(
             toolbar, text="＋  " + cfg["nut_them"],
@@ -1323,6 +1331,42 @@ class UngDungThoiTrang(tk.Tk):
         except Exception as exc:
             messagebox.showerror("Lỗi tải file", str(exc))
 
+    def tra_cuu_ton_kho_chi_nhanh(self, tu_khoa=""):
+        """Truy vấn nhanh tồn kho theo maCN+maSKU (đúng chỉ mục báo cáo 3.11.3.8)."""
+        raw = "" if tu_khoa == "Tìm trong dữ liệu..." else (tu_khoa or "").strip()
+        ma_cn = ""
+        ma_sku = ""
+        # Hỗ trợ nhập: "CN0001 SKU0001" hoặc "CN0001,SKU0001" hoặc "CN0001_SKU0001"
+        parts = [p for p in re.split(r"[\s,;|]+", raw.replace("_", " ")) if p]
+        if len(parts) >= 2:
+            ma_cn, ma_sku = parts[0], parts[1]
+        elif len(parts) == 1:
+            # thử tách theo pattern phổ biến
+            m = re.match(r"^(CN\w+)[ _-]?(SKU\w+)$", parts[0], re.IGNORECASE)
+            if m:
+                ma_cn, ma_sku = m.group(1), m.group(2)
+        if not ma_cn or not ma_sku:
+            messagebox.showinfo("Tra cứu tồn kho", "Nhập: <maCN> <maSKU> (vd: CN0001 SKU0001) vào ô tìm kiếm rồi bấm Tra tồn (CN+SKU).")
+            return
+        try:
+            doc = self.db["TonKhoChiNhanh"].find_one({"maCN": ma_cn, "maSKU": ma_sku})
+        except PyMongoError as exc:
+            messagebox.showerror("Lỗi MongoDB", str(exc))
+            return
+        if not doc:
+            messagebox.showinfo("Kết quả tra cứu", f"Không tìm thấy tồn kho cho cặp {ma_cn} - {ma_sku}.")
+            return
+        msg = (
+            f"Chi nhánh: {doc.get('maCN','')}\n"
+            f"SKU: {doc.get('maSKU','')}\n"
+            f"Số lượng tồn: {doc.get('soLuongTon','')}\n"
+            f"Số lượng đang chuyển: {doc.get('soLuongDangChuyen','')}\n"
+            f"Định mức tối thiểu: {doc.get('dinhMucMin','')}\n"
+            f"Giá vốn bình quân: {doc.get('giaVonBinhQuan','')}\n\n"
+            f"Truy vấn: db.TonKhoChiNhanh.findOne({{ maCN: \"{ma_cn}\", maSKU: \"{ma_sku}\" }})"
+        )
+        messagebox.showinfo("Tồn kho chi nhánh (CN+SKU)", msg)
+
     def mo_tai_lieu_lien_ket(self, ma, tree):
         cfg = MODULES[ma]
         doc = self._doc_dang_chon(tree)
@@ -1362,6 +1406,16 @@ class UngDungThoiTrang(tk.Tk):
         toolbar = tk.Frame(khung, bg=MAU["trang"])
         toolbar.pack(fill="x", padx=10, pady=10)
 
+        # Khung xem nhanh dữ liệu phi cấu trúc (text/log/ghi chú) của bản ghi được chọn
+        xem = tk.Frame(khung, bg=MAU["trang"])
+        xem.pack(fill="x", padx=10, pady=(0, 8))
+        tk.Label(xem, text="Nội dung text/log/ghi chú (phi cấu trúc):", bg=MAU["trang"], fg=MAU["chu_phu"],
+                 font=("Segoe UI", 9, "bold")).pack(anchor="w")
+        txt_noi_dung = tk.Text(xem, height=5, wrap="word", font=("Segoe UI", 9), bg="#FBFCFD", fg=MAU["chu"],
+                               highlightbackground=MAU["vien"], highlightthickness=1)
+        txt_noi_dung.pack(fill="x", pady=(4, 0))
+        txt_noi_dung.configure(state="disabled")
+
         cot = ("maTaiLieu", "loaiNoiDung", "tieuDe", "tenFile", "kichThuoc", "gridFsId", "createdAt")
         tree_tl = ttk.Treeview(khung, columns=cot, show="headings")
         for c, w in zip(cot, (150, 100, 260, 180, 90, 180, 130)):
@@ -1369,6 +1423,18 @@ class UngDungThoiTrang(tk.Tk):
             tree_tl.column(c, width=w, minwidth=80, anchor="w")
         tree_tl.pack(fill="both", expand=True, padx=10, pady=(0, 10))
         local_docs = {}
+
+        def hien_noi_dung(_event=None):
+            d = chon_doc()
+            noi_dung = ""
+            if d:
+                noi_dung = str(d.get("noiDungText") or "")
+                if not noi_dung and d.get("gridFsId"):
+                    noi_dung = "(File nhị phân lưu trong GridFS - dùng Mở file/Tải về để xem)"
+            txt_noi_dung.configure(state="normal")
+            txt_noi_dung.delete("1.0", "end")
+            txt_noi_dung.insert("1.0", noi_dung)
+            txt_noi_dung.configure(state="disabled")
 
         def tai():
             for iid in tree_tl.get_children():
@@ -1397,6 +1463,8 @@ class UngDungThoiTrang(tk.Tk):
                 messagebox.showinfo("Chưa chọn", "Chọn một tài liệu.", parent=hop)
                 return None
             return local_docs.get(sel[0])
+
+        tree_tl.bind("<<TreeviewSelect>>", hien_noi_dung)
 
         def mo_file():
             d = chon_doc()
@@ -1634,8 +1702,9 @@ class UngDungThoiTrang(tk.Tk):
                     val = val.strftime("%Y-%m-%d")
                 elif isinstance(val, bool):
                     val = "true" if val else "false"
-                elif isinstance(val, list):                     
-                    val = ", ".join(str(x) for x in val)
+                elif isinstance(val, (list, dict)):
+                    import json as _json
+                    val = _json.dumps(val, ensure_ascii=False)
                 ent.insert(0, str(val))
             entries[key] = ent
 
@@ -1671,6 +1740,12 @@ class UngDungThoiTrang(tk.Tk):
                 else:
                     du_lieu["createdAt"] = now
                     du_lieu["updatedAt"] = now
+                    # Đúng báo cáo: _id dùng mã khóa nghiệp vụ (hoặc khóa ghép cho tồn kho).
+                    key_field = cfg.get("ma")
+                    if key_field and du_lieu.get(key_field) is not None:
+                        du_lieu["_id"] = du_lieu[key_field]
+                    elif cfg["collection"] == "TonKhoChiNhanh" and du_lieu.get("maCN") and du_lieu.get("maSKU"):
+                        du_lieu["_id"] = f"{du_lieu['maCN']}_{du_lieu['maSKU']}"
                     collection.insert_one(du_lieu)
                     thong_bao = "Đã thêm bản ghi vào MongoDB."
             except DuplicateKeyError:
