@@ -79,7 +79,7 @@ def truong(ma: str, nhan: str, kieu: str = "text", bat_buoc: bool = False):
 # Các collection dùng chung giữ riêng và liên kết bằng mã tham chiếu (Reference).
 # TonKhoChiNhanh giữ độc lập (cặp chi nhánh - SKU).
 MODULES: dict[str, dict[str, Any]] = {
-    "hoa_don": {
+        "hoa_don": {
         "nhom": "BÁN HÀNG", "ten": "Hóa đơn", "collection": "HoaDon", "ma": "maHD",
         "mo_ta": "Quản lý hóa đơn bán hàng (nhúng chi tiết dòng hàng theo báo cáo).", "nut_them": "Thêm hóa đơn",
         "fields": [truong("maHD", "Mã hóa đơn", "text", True), truong("maCN", "Mã chi nhánh", "text", True),
@@ -561,6 +561,65 @@ class UngDungThoiTrang(tk.Tk):
                 cap_nhat["searchKhongDau"] = tao_search_khong_dau("tai_lieu", doc_tam) or ""
                 self.db["TaiLieu"].update_one({"_id": doc["_id"]}, {"$set": cap_nhat})
 
+        text_indexes = {
+            "SanPham": (
+                [("tenSP", TEXT), ("tags", TEXT), ("moTaChiTiet", TEXT),
+                 ("chatLieu", TEXT), ("ghiChuBaoQuan", TEXT), ("searchKhongDau", TEXT)],
+                {"tenSP": 10, "tags": 6, "chatLieu": 4, "moTaChiTiet": 3, "searchKhongDau": 2},
+            ),
+            "KhachHang": (
+                [("hoTen", TEXT), ("ghiChuSoThich", TEXT), ("searchKhongDau", TEXT)],
+                {"hoTen": 8, "ghiChuSoThich": 5, "searchKhongDau": 2},
+            ),
+            "HoaDon": (
+                [("maHD", TEXT), ("ghiChu", TEXT)],
+                {"maHD": 8, "ghiChu": 4},
+            ),
+            "PhieuKiemKe": (
+                [("maPhieuKK", TEXT), ("ghiChu", TEXT)],
+                {"maPhieuKK": 8, "ghiChu": 4},
+            ),
+        }
+        for col_name, (fields_idx, weights_idx) in text_indexes.items():
+            try:
+                self.db[col_name].create_index(
+                    fields_idx,
+                    name=f"idx_{col_name.lower()}_fulltext",
+                    default_language="none",
+                    weights=weights_idx,
+                )
+            except PyMongoError as exc:
+                print(f"Không tạo được Text Index cho {col_name}: {exc}")
+
+    def bo_sung_truong_phi_cau_truc(self):
+        """Đảm bảo các document cũ trong MongoDB có đủ trường phi cấu trúc và searchKhongDau."""
+        try:
+            for doc in self.db["SanPham"].find({"searchKhongDau": {"$exists": False}}):
+                cap_nhat = {
+                    "moTaChiTiet": doc.get("moTaChiTiet", ""),
+                    "tags": doc.get("tags", []),
+                    "ghiChuBaoQuan": doc.get("ghiChuBaoQuan", ""),
+                }
+                doc_tam = {**doc, **cap_nhat}
+                cap_nhat["searchKhongDau"] = tao_search_khong_dau(
+                    "san_pham", doc_tam
+                ) or ""
+                self.db["SanPham"].update_one({"_id": doc["_id"]}, {"$set": cap_nhat})
+
+            for doc in self.db["KhachHang"].find({"searchKhongDau": {"$exists": False}}):
+                cap_nhat = {"ghiChuSoThich": doc.get("ghiChuSoThich", "")}
+                doc_tam = {**doc, **cap_nhat}
+                cap_nhat["searchKhongDau"] = tao_search_khong_dau(
+                    "khach_hang", doc_tam
+                ) or ""
+                self.db["KhachHang"].update_one({"_id": doc["_id"]}, {"$set": cap_nhat})
+
+            self.db["HoaDon"].update_many(
+                {"ghiChu": {"$exists": False}}, {"$set": {"ghiChu": ""}}
+            )
+            self.db["PhieuKiemKe"].update_many(
+                {"ghiChu": {"$exists": False}}, {"$set": {"ghiChu": ""}}
+            )
         except PyMongoError as exc:
             print(f"Không bổ sung được trường phi cấu trúc: {exc}")
     
