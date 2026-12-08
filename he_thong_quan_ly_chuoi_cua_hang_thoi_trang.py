@@ -951,14 +951,45 @@ class UngDungThoiTrang(tk.Tk):
                  font=("Segoe UI", 7, "bold")).pack(anchor="w", padx=21)
         vung_cuon = tk.Frame(ben, bg=MAU["trang"])
         vung_cuon.grid(row=1, column=0, sticky="nsew")
-        canvas = tk.Canvas(vung_cuon, bg=MAU["trang"], highlightthickness=0, width=248)
+        canvas = tk.Canvas(vung_cuon, bg=MAU["trang"], highlightthickness=0)
         scrollbar = ttk.Scrollbar(vung_cuon, orient="vertical", command=canvas.yview)
         menu = tk.Frame(canvas, bg=MAU["trang"])
-        menu.bind("<Configure>", lambda _e: canvas.configure(scrollregion=canvas.bbox("all")))
-        canvas.create_window((0, 0), window=menu, anchor="nw", width=230)
+        window_id = canvas.create_window((0, 0), window=menu, anchor="nw")
         canvas.configure(yscrollcommand=scrollbar.set)
         canvas.pack(side="left", fill="both", expand=True)
         scrollbar.pack(side="right", fill="y")
+
+        def _cap_nhat_menu(_event=None):
+            canvas.configure(scrollregion=canvas.bbox("all"))
+            canvas.itemconfigure(window_id, width=canvas.winfo_width())
+
+        menu.bind("<Configure>", _cap_nhat_menu)
+        canvas.bind("<Configure>", _cap_nhat_menu)
+
+        def _cuon_chuot(event):
+            bbox = canvas.bbox("all")
+            if not bbox or bbox[3] <= canvas.winfo_height():
+                return
+            delta = event.delta
+            if delta == 0:
+                return
+            # Windows: delta là bội số của 120
+            steps = int(-delta / 120) if abs(delta) >= 120 else (-1 if delta > 0 else 1)
+            canvas.yview_scroll(steps, "units")
+
+        def _cuon_chuot_sidebar(event):
+            x, y = self.winfo_pointerxy()
+            widget = self.winfo_containing(x, y)
+            cur = widget
+            while cur is not None:
+                if cur == ben:
+                    _cuon_chuot(event)
+                    return
+                cur = getattr(cur, "master", None)
+
+        # bind_all để cuộn được cả khi con trỏ đang nằm trên nút/label trong menu
+        canvas.bind_all("<MouseWheel>", _cuon_chuot_sidebar, add="+")
+
         for nhom, mucs in NHOM_HIEN_THI:
             tk.Label(menu, text=nhom, bg=MAU["trang"], fg="#89949D",
                      font=("Segoe UI", 8, "bold")).pack(anchor="w", padx=20, pady=(17, 6))
