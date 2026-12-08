@@ -4,6 +4,7 @@ import hashlib
 import hmac
 import re
 import secrets
+import unicodedata
 import tkinter as tk
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
@@ -21,7 +22,7 @@ except ImportError as exc:
 try:
     from bson import ObjectId
     from bson.decimal128 import Decimal128
-    from pymongo import ASCENDING, DESCENDING, MongoClient
+    from pymongo import ASCENDING, DESCENDING, TEXT, MongoClient
     from pymongo.errors import DuplicateKeyError, PyMongoError, ServerSelectionTimeoutError
 except ImportError as exc:
     raise SystemExit(
@@ -175,7 +176,9 @@ MODULES: dict[str, dict[str, Any]] = {
             truong("tongThanhToan", "Tổng thanh toán (>= 0)", "decimal", True, ">=", "0"),
             truong("phuongThucTT", "Phương thức TT (Tiền mặt/CK/Thẻ)", "text", True),
             truong("trangThai", "Trạng thái (1:OK, 2:Đổi trả, 3:Hủy)", "int", True, ">=", 1),
+            truong("ghiChu", "Ghi chú đơn hàng / đổi trả"),
         ],
+
         "hien": ["maHD", "maKH", "maNV", "maCN", "tongThanhToan", "trangThai"],
     },
     "chi_tiet_hoa_don": {
@@ -199,6 +202,7 @@ MODULES: dict[str, dict[str, Any]] = {
             truong("hoTen", "Họ tên", "text", True),
             truong("sdt", "Số điện thoại (duy nhất)", "text", True),
             truong("diemTichLuy", "Điểm tích lũy (>= 0)", "int", False, ">=", 0),
+            truong("ghiChuSoThich", "Ghi chú / Sở thích"),
         ],
         "hien": ["maKH", "hoTen", "sdt", "maHang", "diemTichLuy"],
     },
@@ -274,6 +278,7 @@ MODULES: dict[str, dict[str, Any]] = {
             truong("maNV", "Mã nhân viên", "text", True),
             truong("ngayKiemKe", "Ngày kiểm kê (YYYY-MM-DD)", "date", True),
             truong("trangThai", "Trạng thái (0:Đang kiểm, 1:Đã cân)", "int", True, ">=", 0),
+            truong("ghiChu", "Ghi chú đợt kiểm kê"),
         ],
         "hien": ["maPhieuKK", "maCN", "maNV", "ngayKiemKe", "trangThai"],
     },
@@ -365,6 +370,32 @@ def kiem_tra_mat_khau(mat_khau: str, salt_hex: str, hash_luu: str) -> bool:
     _, hash_moi = tao_mat_khau_hash(mat_khau, salt_hex)
     return hmac.compare_digest(hash_moi, hash_luu)
 
+def bo_dau_tieng_viet(text: str) -> str:
+    if not text:
+        return ""
+    text = text.replace("đ", "d").replace("Đ", "D")
+    nfkd = unicodedata.normalize("NFKD", text)
+    return "".join(c for c in nfkd if not unicodedata.combining(c)).lower().strip()
+
+
+def tao_search_khong_dau(ma_module: str, du_lieu: dict[str, Any]) -> str | None:
+    """Tạo chuỗi tìm kiếm không dấu từ các trường văn bản phi cấu trúc."""
+    truong_nguon = {
+        "san_pham": ("tenSP", "chatLieu", "moTaChiTiet", "tags", "ghiChuBaoQuan"),
+        "khach_hang": ("hoTen", "ghiChuSoThich"),
+        "hoa_don": ("maHD", "ghiChu"),
+        "kiem_ke": ("maPhieuKK", "ghiChu"),
+    }.get(ma_module)
+    if not truong_nguon:
+        return None
+    cac_phan = []
+    for k in truong_nguon:
+        val = du_lieu.get(k)
+        if isinstance(val, list):
+            cac_phan.extend(str(x) for x in val if x)
+        elif val:
+            cac_phan.append(str(val))
+    return bo_dau_tieng_viet(" ".join(cac_phan))
 
 def chuyen_gia_tri(field_def, raw: str):
     key, label, kind, required, rang_buoc_so, mac_dinh = field_def
@@ -410,6 +441,8 @@ def chuyen_gia_tri(field_def, raw: str):
                 except ValueError:
                     continue
             raise ValueError(f"'{label}' phải có dạng YYYY-MM-DD hoặc DD/MM/YYYY.")
+        if kind == "tags":
+                return [t.strip().lower() for t in value.split(",") if t.strip()]
         return value
     except ValueError as exc:
         if str(exc).startswith("'") or str(exc).startswith("Trường"):
@@ -426,6 +459,8 @@ def hien_thi_gia_tri(value: Any) -> str:
         return "Có" if value else "Không"
     if isinstance(value, ObjectId):
         return str(value)
+    if isinstance(value, list):
+        return ", ".join(str(x) for x in value)
     return str(value)
 
 
@@ -487,12 +522,13 @@ class BoDieuPhoiPhanTan:
         if not self.kiem_tra_site(ma_cn):
             raise ConnectionError(f"{CAUHINH_SITES[ma_cn]['ten']} ({ma_cn}) đang ngoại tuyến (OFFLINE).")
         return self.dbs[ma_cn]
-
     def tao_index_tat_ca_site(self):
         for ma_cn in CAUHINH_SITES:
             if not self.kiem_tra_site(ma_cn):
                 continue
             db = self.dbs[ma_cn]
+
+            # Index chính cho từng collection
             for cfg in MODULES.values():
                 col = db[cfg["collection"]]
                 key = cfg.get("ma")
@@ -514,6 +550,7 @@ class BoDieuPhoiPhanTan:
                 except PyMongoError as exc:
                     print(f"[{ma_cn}] Lỗi tạo index {cfg['collection']}: {exc}")
 
+            # Index phụ
             for col_name, idx_spec, kwargs in (
                 ("BienTheSanPham", [("maVach", ASCENDING)], {"unique": True, "sparse": True}),
                 ("NhanVien", [("cccd", ASCENDING)], {"unique": True, "sparse": True}),
@@ -528,6 +565,71 @@ class BoDieuPhoiPhanTan:
                 except PyMongoError as exc:
                     print(f"[{ma_cn}] Lỗi index phụ {col_name}: {exc}")
 
+            # Text Index cho Full-Text Search (đặt CUỐI CÙNG, vẫn trong for ma_cn)
+            text_indexes = {
+                "SanPham": (
+                    [("tenSP", TEXT), ("tags", TEXT), ("moTaChiTiet", TEXT),
+                     ("chatLieu", TEXT), ("ghiChuBaoQuan", TEXT), ("searchKhongDau", TEXT)],
+                    {"tenSP": 10, "tags": 6, "chatLieu": 4, "moTaChiTiet": 3, "searchKhongDau": 2},
+                ),
+                "KhachHang": (
+                    [("hoTen", TEXT), ("ghiChuSoThich", TEXT), ("searchKhongDau", TEXT)],
+                    {"hoTen": 8, "ghiChuSoThich": 5, "searchKhongDau": 2},
+                ),
+                "HoaDon": (
+                    [("maHD", TEXT), ("ghiChu", TEXT)],
+                    {"maHD": 8, "ghiChu": 4},
+                ),
+                "PhieuKiemKe": (
+                    [("maPhieuKK", TEXT), ("ghiChu", TEXT)],
+                    {"maPhieuKK": 8, "ghiChu": 4},
+                ),
+            }
+            for col_name, (fields_idx, weights_idx) in text_indexes.items():
+                try:
+                    db[col_name].create_index(
+                        fields_idx,
+                        name=f"idx_{col_name.lower()}_fulltext",
+                        default_language="none",
+                        weights=weights_idx,
+                    )
+                except PyMongoError as exc:
+                    print(f"[{ma_cn}] Lỗi Text Index {col_name}: {exc}")
+    def bo_sung_truong_phi_cau_truc(self):
+        """Bổ sung trường phi cấu trúc và searchKhongDau cho document cũ trên tất cả Site."""
+        for ma_cn in CAUHINH_SITES:
+            if not self.kiem_tra_site(ma_cn):
+                continue
+            db = self.dbs[ma_cn]
+            try:
+                for doc in db["SanPham"].find({"searchKhongDau": {"$exists": False}}):
+                    cap_nhat = {
+                        "moTaChiTiet": doc.get("moTaChiTiet", ""),
+                        "tags": doc.get("tags", []),
+                        "ghiChuBaoQuan": doc.get("ghiChuBaoQuan", ""),
+                    }
+                    doc_tam = {**doc, **cap_nhat}
+                    cap_nhat["searchKhongDau"] = tao_search_khong_dau(
+                        "san_pham", doc_tam
+                    ) or ""
+                    db["SanPham"].update_one({"_id": doc["_id"]}, {"$set": cap_nhat})
+
+                for doc in db["KhachHang"].find({"searchKhongDau": {"$exists": False}}):
+                    cap_nhat = {"ghiChuSoThich": doc.get("ghiChuSoThich", "")}
+                    doc_tam = {**doc, **cap_nhat}
+                    cap_nhat["searchKhongDau"] = tao_search_khong_dau(
+                        "khach_hang", doc_tam
+                    ) or ""
+                    db["KhachHang"].update_one({"_id": doc["_id"]}, {"$set": cap_nhat})
+
+                db["HoaDon"].update_many(
+                    {"ghiChu": {"$exists": False}}, {"$set": {"ghiChu": ""}}
+                )
+                db["PhieuKiemKe"].update_many(
+                    {"ghiChu": {"$exists": False}}, {"$set": {"ghiChu": ""}}
+                )
+            except PyMongoError as exc:
+                print(f"[{ma_cn}] Không bổ sung được trường phi cấu trúc: {exc}")
     def kiem_tra_fk_va_nghiep_vu(self, collection_name: str, doc: dict[str, Any]):
         if collection_name == "PhieuChuyenKho":
             if doc.get("maCNXuat") == doc.get("maCNNhap"):
@@ -784,6 +886,7 @@ class UngDungThoiTrang(tk.Tk):
         try:
             self.ddb = BoDieuPhoiPhanTan(CAU_HINH_ENV)
             self.ddb.tao_index_tat_ca_site()
+            self.ddb.bo_sung_truong_phi_cau_truc()
             self.da_ket_noi = True
         except (ServerSelectionTimeoutError, PyMongoError, ConnectionError, ValueError) as exc:
             messagebox.showerror(
@@ -808,6 +911,7 @@ class UngDungThoiTrang(tk.Tk):
         self.style.configure("TEntry", padding=7, font=("Segoe UI", 10))
         self.style.configure("TCombobox", padding=5, font=("Segoe UI", 9))
 
+    
     def xoa_man_hinh(self):
         if self.khung_hien_tai is not None:
             self.khung_hien_tai.destroy()
@@ -991,11 +1095,22 @@ class UngDungThoiTrang(tk.Tk):
 
         account = self.tai_khoan_hien_tai or {}
         ten_hien_thi = account.get("hoTen") or account.get("tenDangNhap", "Người dùng")
-        tk.Button(thanh_tren, text="Đăng xuất", command=self.dang_xuat, bg="#FCEEEE", fg=MAU["do"],
-                  activebackground="#F7DDDD", relief="flat", cursor="hand2",
-                  font=("Segoe UI", 9, "bold"), padx=12, pady=7).pack(side="right", padx=14)
-        tk.Label(thanh_tren, text=f"{ten_hien_thi}  •  {account.get('vaiTro', 'NhanVien')}",
-                 bg=MAU["trang"], fg=MAU["chu"], font=("Segoe UI", 9, "bold")).pack(side="right", padx=10)
+        self.nhan_tai_khoan = tk.Label(
+            thanh_tren,
+            text=f"{ten_hien_thi}  •  {account.get('vaiTro', 'NhanVien')}",
+            bg=MAU["trang"], fg=MAU["chu"], font=("Segoe UI", 9, "bold"),
+        )
+        self.nhan_tai_khoan.pack(side="right", padx=18)
+        tk.Button(
+            thanh_tren, text="Đăng xuất", command=self.dang_xuat, bg="#FCEEEE", fg=MAU["do"],
+            activebackground="#F7DDDD", relief="flat", cursor="hand2",
+            font=("Segoe UI", 9, "bold"), padx=12, pady=7,
+        ).pack(side="right", padx=(6, 10))
+        tk.Button(
+            thanh_tren, text="Đổi thông tin", command=self.mo_form_sua_tai_khoan,
+            bg=MAU["xanh_sang"], fg=MAU["xanh_dam"], activebackground="#D6E8F3",
+            relief="flat", cursor="hand2", font=("Segoe UI", 9, "bold"), padx=12, pady=7,
+        ).pack(side="right", padx=4)
 
         self.khung_noi_dung = tk.Frame(phan_chinh, bg=MAU["nen"])
         self.khung_noi_dung.grid(row=1, column=0, sticky="nsew")
@@ -1007,6 +1122,102 @@ class UngDungThoiTrang(tk.Tk):
         if hasattr(self, "nhan_site_ben") and self.nhan_site_ben.winfo_exists():
             self.nhan_site_ben.configure(text=self.cb_site.get())
         self.mo_module(self.module_hien_tai or "home")
+    def mo_form_sua_tai_khoan(self):
+        account = self.tai_khoan_hien_tai
+        if not account:
+            return
+        hop = tk.Toplevel(self)
+        hop.title("Chỉnh sửa thông tin quản trị")
+        hop.geometry("500x540")
+        hop.resizable(False, False)
+        hop.configure(bg=MAU["trang"])
+        hop.transient(self)
+        hop.grab_set()
+        tk.Label(
+            hop, text="CẬP NHẬT THÔNG TIN TÀI KHOẢN", bg=MAU["trang"], fg=MAU["chu"],
+            font=("Segoe UI", 15, "bold"),
+        ).pack(anchor="w", padx=24, pady=(20, 4))
+        tk.Label(
+            hop, text="Dùng khi thay đổi người quản lý hoặc cập nhật thông tin đăng nhập.",
+            bg=MAU["trang"], fg=MAU["chu_phu"], font=("Segoe UI", 9),
+        ).pack(anchor="w", padx=24, pady=(0, 14))
+        form = tk.Frame(hop, bg=MAU["trang"])
+        form.pack(fill="x", padx=24)
+        def tao_o(nhan, gia_tri="", an=False):
+            tk.Label(
+                form, text=nhan, bg=MAU["trang"], fg=MAU["chu"], font=("Segoe UI", 9, "bold")
+            ).pack(anchor="w", pady=(8, 4))
+            ent = ttk.Entry(form, show="•" if an else "")
+            ent.pack(fill="x", ipady=4)
+            if gia_tri:
+                ent.insert(0, gia_tri)
+            return ent
+        o_ho_ten = tao_o("Họ tên người quản trị *", account.get("hoTen", ""))
+        o_username = tao_o("Tên đăng nhập *", account.get("tenDangNhap", ""))
+        o_email = tao_o("Email khôi phục *", account.get("email", ""))
+        o_mat_khau = tao_o("Mật khẩu mới (để trống nếu giữ nguyên)", an=True)
+        o_xac_nhan = tao_o("Xác nhận mật khẩu mới", an=True)
+        def luu_thong_tin():
+            ho_ten = o_ho_ten.get().strip()
+            username = o_username.get().strip()
+            email = o_email.get().strip().lower()
+            mat_khau = o_mat_khau.get()
+            xac_nhan = o_xac_nhan.get()
+            if not ho_ten or not username or not email:
+                messagebox.showwarning("Thiếu thông tin", "Vui lòng nhập đầy đủ Họ tên, Tên đăng nhập và Email.", parent=hop)
+                return
+            if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
+                messagebox.showwarning("Email không hợp lệ", "Vui lòng nhập địa chỉ email hợp lệ.", parent=hop)
+                return
+            cap_nhat: dict[str, Any] = {
+                "hoTen": ho_ten,
+                "tenDangNhap": username,
+                "email": email,
+                "updatedAt": utc_now(),
+            }
+            if mat_khau or xac_nhan:
+                if len(mat_khau) < 8:
+                    messagebox.showwarning("Mật khẩu yếu", "Mật khẩu mới phải có ít nhất 8 ký tự.", parent=hop)
+                    return
+                if mat_khau != xac_nhan:
+                    messagebox.showwarning("Không khớp", "Mật khẩu xác nhận không trùng khớp.", parent=hop)
+                    return
+                salt, hash_pw = tao_mat_khau_hash(mat_khau)
+                cap_nhat["salt"] = salt
+                cap_nhat["passwordHash"] = hash_pw
+                cap_nhat["passwordUpdatedAt"] = utc_now()
+            try:
+                offline = [s for s in CAUHINH_SITES if not self.ddb.kiem_tra_site(s)]
+                if offline:
+                      messagebox.showerror("Offline", f"Không thể cập nhật: {offline}", parent=hop)
+                      return
+                for s in CAUHINH_SITES:
+                       self.ddb.dbs[s]["TaiKhoan"].update_one({"_id": account["_id"]}, {"$set": cap_nhat})        
+            except DuplicateKeyError:
+                messagebox.showerror("Trùng dữ liệu", "Tên đăng nhập hoặc email đã được tài khoản khác sử dụng.", parent=hop)
+                return
+            except PyMongoError as exc:
+                messagebox.showerror("Lỗi MongoDB", str(exc), parent=hop)
+                return
+            # Cập nhật lại session hiện tại và chữ hiển thị trên thanh trên
+            account.update(cap_nhat)
+            if hasattr(self, "nhan_tai_khoan") and self.nhan_tai_khoan.winfo_exists():
+                self.nhan_tai_khoan.configure(
+                    text=f"{ho_ten}  •  {account.get('vaiTro', 'NhanVien')}"
+                )
+            hop.destroy()
+            messagebox.showinfo("Thành công", "Đã cập nhật thông tin quản trị viên vào MongoDB.", parent=self)
+        khung_nut = tk.Frame(hop, bg=MAU["trang"])
+        khung_nut.pack(fill="x", padx=24, pady=20)
+        tk.Button(
+            khung_nut, text="Hủy", command=hop.destroy, bg="#EEF1F4", fg=MAU["chu"],
+            relief="flat", padx=18, pady=9, cursor="hand2",
+        ).pack(side="right", padx=(8, 0))
+        tk.Button(
+            khung_nut, text="Lưu thay đổi", command=luu_thong_tin, bg=MAU["xanh"], fg="white",
+            activebackground=MAU["xanh_dam"], relief="flat", padx=18, pady=9,
+            font=("Segoe UI", 9, "bold"), cursor="hand2",
+        ).pack(side="right")
 
     def tao_thanh_ben(self, parent):
         ben = tk.Frame(parent, bg=MAU["trang"], width=258)
@@ -1317,6 +1528,13 @@ class UngDungThoiTrang(tk.Tk):
         tim.pack(side="left", ipady=4)
         tim.insert(0, "Tìm trong dữ liệu...")
         tim.bind("<FocusIn>", lambda _e: tim.delete(0, "end") if tim.get() == "Tìm trong dữ liệu..." else None)
+        nut_tim_db = tk.Button(
+            toolbar, text="Tìm MongoDB",
+            command=lambda: self.tim_kiem_mongo_module(ma, tree, tim.get()),
+            bg=MAU["xanh_sang"], fg=MAU["xanh_dam"], relief="flat", cursor="hand2",
+            font=("Segoe UI", 9, "bold"), padx=12, pady=7,
+        )
+        nut_tim_db.pack(side="left", padx=(8, 0))
 
         tk.Button(toolbar, text="＋  " + cfg["nut_them"], command=lambda: self.mo_form_du_lieu(ma, "them"),
                   bg=MAU["xanh"], fg="white", activebackground=MAU["xanh_dam"],
@@ -1349,7 +1567,8 @@ class UngDungThoiTrang(tk.Tk):
         tree_frame.grid_rowconfigure(0, weight=1)
         tree_frame.grid_columnconfigure(0, weight=1)
         tree.bind("<Double-1>", lambda _e: self.sua_ban_ghi(ma, tree))
-        tim.bind("<KeyRelease>", lambda _e: self.loc_tree(ma, tree, tim.get()))
+        tim.bind("<KeyRelease>", lambda e: None if e.keysym in ("Return", "KP_Enter") else self.loc_tree(ma, tree, tim.get()))
+        tim.bind("<Return>", lambda _e: self.tim_kiem_mongo_module(ma, tree, tim.get()))
 
         self.nhan_dem = tk.Label(vung, text="Đang tải dữ liệu...", bg=MAU["nen"],
                                  fg=MAU["chu_phu"], font=("Segoe UI", 8))
@@ -1368,6 +1587,43 @@ class UngDungThoiTrang(tk.Tk):
         self.nguon_doc_cuoi = nguon
         self.documents_by_iid = {f"{doc.get('_siteNguon', '')}__{doc['_id']}": doc for doc in docs}
         self.loc_tree(ma, tree, tu_khoa, docs)
+
+    def tim_kiem_mongo_module(self, ma, tree, tu_khoa=""):
+        cfg = MODULES[ma]
+        keyword = "" if tu_khoa == "Tìm trong dữ liệu..." else tu_khoa.strip()
+        if not keyword:
+            self.tai_du_lieu_module(ma, tree, "")
+            return
+        # Nếu collection có Text Index thì dùng MongoDB $text Search + xếp hạng textScore
+        co_text_index = cfg["collection"] in ("SanPham", "KhachHang", "HoaDon", "PhieuKiemKe")
+        try:
+            if co_text_index:
+                chuoi_tim = f"{keyword} {bo_dau_tieng_viet(keyword)}".strip()
+                pipeline = [
+                    {"$match": {"$text": {"$search": chuoi_tim}}},
+                    {"$addFields": {"diemPhuHop": {"$meta": "textScore"}}},
+                    {"$sort": {"diemPhuHop": -1}},
+                    {"$limit": 200},
+                ]
+                site = self.ddb.lay_site_online_dau_tien()
+                docs = list(self.ddb.dbs[site][cfg["collection"]].aggregate(pipeline))
+                for d in docs:
+                 d["_siteNguon"] = site
+                che_do = "MongoDB Full-Text ($text)"
+            else:
+                self.loc_tree(ma, tree, keyword)
+                return
+        except PyMongoError as exc:
+            messagebox.showerror("Lỗi tra cứu MongoDB", str(exc))
+            return
+        self.documents_by_iid = {str(doc["_id"]): doc for doc in docs}
+        for iid in tree.get_children():
+            tree.delete(iid)
+        for doc in docs:
+            values = [hien_thi_gia_tri(doc.get(key)) for key in cfg["hien"]]
+            tree.insert("", "end", iid=str(doc["_id"]), values=values)
+        if hasattr(self, "nhan_dem") and self.nhan_dem.winfo_exists():
+            self.nhan_dem.configure(text=f"Tìm thấy {len(docs)} bản ghi • {che_do}")
 
     def loc_tree(self, ma, tree, tu_khoa, docs=None):
         cfg = MODULES[ma]
@@ -1456,6 +1712,8 @@ class UngDungThoiTrang(tk.Tk):
                     val = val.strftime("%Y-%m-%d")
                 elif isinstance(val, bool):
                     val = "true" if val else "false"
+                elif isinstance(val, list):                     
+                    val = ", ".join(str(x) for x in val)
                 ent.insert(0, str(val))
             elif not la_sua:
                 if key in ("maCN", "maCNXuat") and self.ddb.site_hien_tai != "ALL":
@@ -1475,7 +1733,10 @@ class UngDungThoiTrang(tk.Tk):
             except ValueError as exc:
                 messagebox.showwarning("Vi phạm ràng buộc ERD", str(exc), parent=hop)
                 return
-
+            chuoi_khong_dau = tao_search_khong_dau(ma, du_lieu) 
+            if chuoi_khong_dau is not None:                     
+                du_lieu["searchKhongDau"] = chuoi_khong_dau
+            now = utc_now()
             try:
                 if la_sua:
                     cac_truong = {f[0] for f in cfg["fields"]}
