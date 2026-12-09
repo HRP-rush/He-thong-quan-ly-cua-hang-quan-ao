@@ -1251,8 +1251,7 @@ class UngDungThoiTrang(tk.Tk):
 
         chan = tk.Frame(ben, bg=MAU["xanh_sang"], padx=13, pady=12)
         chan.grid(row=2, column=0, sticky="ew", padx=12, pady=12)
-        tk.Label(chan, text="NGỮ CẢNH PHÂN TÁN", bg=MAU["xanh_sang"], fg=MAU["xanh_dam"],
-                 font=("Segoe UI", 8, "bold")).pack(anchor="w")
+        
         self.nhan_site_ben = tk.Label(chan, text=self.ddb.site_hien_tai, bg=MAU["xanh_sang"], fg=MAU["chu_phu"],
                                       font=("Segoe UI", 8), wraplength=200, justify="left")
         self.nhan_site_ben.pack(anchor="w", pady=(4, 0))
@@ -1528,13 +1527,7 @@ class UngDungThoiTrang(tk.Tk):
         tim.pack(side="left", ipady=4)
         tim.insert(0, "Tìm trong dữ liệu...")
         tim.bind("<FocusIn>", lambda _e: tim.delete(0, "end") if tim.get() == "Tìm trong dữ liệu..." else None)
-        nut_tim_db = tk.Button(
-            toolbar, text="Tìm MongoDB",
-            command=lambda: self.tim_kiem_mongo_module(ma, tree, tim.get()),
-            bg=MAU["xanh_sang"], fg=MAU["xanh_dam"], relief="flat", cursor="hand2",
-            font=("Segoe UI", 9, "bold"), padx=12, pady=7,
-        )
-        nut_tim_db.pack(side="left", padx=(8, 0))
+        
 
         tk.Button(toolbar, text="＋  " + cfg["nut_them"], command=lambda: self.mo_form_du_lieu(ma, "them"),
                   bg=MAU["xanh"], fg="white", activebackground=MAU["xanh_dam"],
