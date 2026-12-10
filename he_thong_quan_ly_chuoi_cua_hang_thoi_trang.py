@@ -45,7 +45,7 @@ if not ENV_PATH.is_file():
 
 CAU_HINH_ENV = dotenv_values(ENV_PATH)
 
-TEN_HE_THONG = "HỆ THỐNG QUẢN LÝ CHUỖI CỬA HÀNG THỜI TRANG (PHÂN TÁN 3 SITE)"
+TEN_HE_THONG = "HỆ THỐNG QUẢN LÝ CHUỖI CỬA HÀNG THỜI TRANG"
 SO_VONG_HASH = 310_000
 
 CAUHINH_SITES: dict[str, dict[str, str]] = {
@@ -57,7 +57,7 @@ CAUHINH_SITES: dict[str, dict[str, str]] = {
 # 1. Nhân bản toàn phần (Read-One / Write-All)
 BANG_NHAN_BAN = {
     "SanPham", "BienTheSanPham", "DanhMuc", "ChiNhanh",
-    "ChucVu", "HangThanhVien", "KhachHang", "NhaCungCap", "TaiKhoan",
+    "ChucVu", "HangThanhVien", "KhachHang", "NhaCungCap", "TaiKhoan", "TaiLieu",
 }
 
 # 2. Phân mảnh ngang chính theo mã chi nhánh
@@ -658,6 +658,11 @@ class BoDieuPhoiPhanTan:
                     [("maPhieuKK", TEXT), ("ghiChu", TEXT)],
                     {"maPhieuKK": 8, "ghiChu": 4},
                 ),
+                "TaiLieu": (
+                    [("tieuDe", TEXT), ("tenFile", TEXT), ("noiDungText", TEXT),
+                     ("tags", TEXT), ("loaiDoiTuong", TEXT), ("maDoiTuong", TEXT), ("nguoiTao", TEXT),("searchKhongDau", TEXT)],
+                    {"tieuDe": 10, "tenFile": 8, "noiDungText": 6, "tags": 4, "loaiDoiTuong": 3, "maDoiTuong": 2, "nguoiTao": 1, "searchKhongDau": 2},
+                ),
             }
             for col_name, (fields_idx, weights_idx) in text_indexes.items():
                 try:
@@ -1086,7 +1091,7 @@ class UngDungThoiTrang(tk.Tk):
     def hien_trang_dang_nhap(self):
         form = self.tao_khung_dang_nhap_chung(
             "ĐĂNG NHẬP HỆ THỐNG PHÂN TÁN",
-            "Chọn Site chi nhánh làm việc và xác thực tài khoản cục bộ (Read-One)."
+            "Chọn Site chi nhánh làm việc và xác thực tài khoản cục bộ."
         )
         tk.Label(form, text="Site chi nhánh làm việc", bg=MAU["trang"], fg=MAU["chu"],
                  font=("Segoe UI", 9, "bold")).grid(row=2, column=0, sticky="w", pady=(0, 7))
@@ -1300,10 +1305,11 @@ class UngDungThoiTrang(tk.Tk):
         dau = tk.Frame(ben, bg=MAU["xanh_dam"], height=78)
         dau.grid(row=0, column=0, sticky="ew")
         dau.grid_propagate(False)
+        dau.grid_rowconfigure(0, weight=1)
+        dau.grid_columnconfigure(0, weight=1)
         tk.Label(dau, text="UniFashion", bg=MAU["xanh_dam"], fg="white",
-                 font=("Segoe UI", 19, "bold")).pack(anchor="w", padx=20, pady=(12, 0))
-        tk.Label(dau, text="CSDL PHÂN TÁN 3 SITE", bg=MAU["xanh_dam"], fg="#E2F0F8",
-                 font=("Segoe UI", 7, "bold")).pack(anchor="w", padx=21)
+                 font=("Segoe UI", 19, "bold")).grid(row=0, column=0, sticky="")
+        
 
         vung_cuon = tk.Frame(ben, bg=MAU["trang"])
         vung_cuon.grid(row=1, column=0, sticky="nsew")
@@ -1315,20 +1321,31 @@ class UngDungThoiTrang(tk.Tk):
         canvas.configure(yscrollcommand=scrollbar.set)
         canvas.pack(side="left", fill="both", expand=True)
         scrollbar.pack(side="right", fill="y")
-
+        def _cuon_chuot(event):
+            if event.delta:
+                canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
+            elif event.num == 4:
+                canvas.yview_scroll(-3, "units")
+            elif event.num == 5:
+                canvas.yview_scroll(3, "units")
+        def _bat_cuon(_event=None):
+            canvas.bind_all("<MouseWheel>", _cuon_chuot)       
+            canvas.bind_all("<Button-4>", _cuon_chuot)         
+            canvas.bind_all("<Button-5>", _cuon_chuot)     
+        def _tat_cuon(_event=None): 
+            canvas.unbind_all("<MouseWheel>")
+            canvas.unbind_all("<Button-4>")
+            canvas.unbind_all("<Button-5>")
+        canvas.bind("<Enter>", _bat_cuon)
+        canvas.bind("<Leave>", _tat_cuon)     
+        
         for nhom, mucs in NHOM_HIEN_THI:
             tk.Label(menu, text=nhom, bg=MAU["trang"], fg="#89949D",
                      font=("Segoe UI", 8, "bold")).pack(anchor="w", padx=18, pady=(15, 5))
             for ma, ten in mucs:
                 self.tao_nut_menu(menu, ma, ten)
 
-        chan = tk.Frame(ben, bg=MAU["xanh_sang"], padx=13, pady=12)
-        chan.grid(row=2, column=0, sticky="ew", padx=12, pady=12)
-        tk.Label(chan, text="NGỮ CẢNH PHÂN TÁN", bg=MAU["xanh_sang"], fg=MAU["xanh_dam"],
-                 font=("Segoe UI", 8, "bold")).pack(anchor="w")
-        self.nhan_site_ben = tk.Label(chan, text=self.ddb.site_hien_tai, bg=MAU["xanh_sang"], fg=MAU["chu_phu"],
-                                      font=("Segoe UI", 8), wraplength=200, justify="left")
-        self.nhan_site_ben.pack(anchor="w", pady=(4, 0))
+        self.nhan_site_ben = tk.Label(ben)
 
     def tao_nut_menu(self, parent, ma, ten):
         nut = tk.Button(parent, text="  " + ten, anchor="w", padx=12, pady=8,
@@ -1363,11 +1380,7 @@ class UngDungThoiTrang(tk.Tk):
 
         tk.Label(vung, text="Tổng quan hệ thống phân tán 3 Site", bg=MAU["nen"], fg=MAU["chu"],
                  font=("Segoe UI", 20, "bold")).pack(anchor="w", padx=30, pady=(22, 4))
-        tk.Label(
-            vung,
-            text="SanPham & BienTheSanPham được nhân bản tại cả 3 Site (Read-One/Write-All) • TonKhoChiNhanh phân mảnh ngang theo MaCN.",
-            bg=MAU["nen"], fg=MAU["chu_phu"], font=("Segoe UI", 9),
-        ).pack(anchor="w", padx=30, pady=(0, 16))
+        
 
         hang_site = tk.Frame(vung, bg=MAU["nen"])
         hang_site.pack(fill="x", padx=23, pady=(0, 18))
@@ -1379,17 +1392,13 @@ class UngDungThoiTrang(tk.Tk):
             online = self.ddb.kiem_tra_site(ma_cn)
             if online:
                 db = self.ddb.dbs[ma_cn]
-                so_sp = db["SanPham"].count_documents({})
-                so_sku = db["BienTheSanPham"].count_documents({})
-                so_tk = db["TonKhoChiNhanh"].count_documents({})
                 tong_sl = sum(int(d.get("soLuongTon", 0)) for d in db["TonKhoChiNhanh"].find({}, {"soLuongTon": 1}))
-                so_hd = db["HoaDon"].count_documents({})
                 chi_so = f"{tong_sl} sp tồn"
-                mo_ta = f"ONLINE • DB: {db.name}\nReplica: {so_sp} SP, {so_sku} SKU | Mảnh riêng: {so_tk} dòng kho, {so_hd} HĐ"
+                mo_ta = ""
                 mau = mau_site[ma_cn]
             else:
                 chi_so = "OFFLINE"
-                mo_ta = f"Mất kết nối tới {info['ten']} ({ma_cn})"
+                mo_ta = "Mất kết nối"
                 mau = MAU["do"]
             self.tao_the_thong_ke(hang_site, idx, chi_so, f"{info['ten']} ({ma_cn})", mo_ta, mau)
 
@@ -1406,9 +1415,17 @@ class UngDungThoiTrang(tk.Tk):
         khung_bang.pack(fill="both", expand=True, padx=30, pady=(0, 18))
         cot = ("Site nguồn", "Mã CN", "Mã SKU", "Số lượng tồn", "Đang chuyển", "Định mức min")
         tree = ttk.Treeview(khung_bang, columns=cot, show="headings", height=9)
-        for c, w in zip(cot, (130, 110, 180, 140, 140, 140)):
-            tree.heading(c, text=c)
-            tree.column(c, width=w, anchor="w")
+        cot_cfg = [
+            ("Site nguồn",    130, "center"),
+            ("Mã CN",         110, "center"),
+            ("Mã SKU",        180, "center"),
+            ("Số lượng tồn",  140, "center"),
+            ("Đang chuyển",   140, "center"),
+            ("Định mức min",  140, "center"),
+        ]
+        for ten_cot, rong, canh in cot_cfg:
+            tree.heading(ten_cot, text=ten_cot, anchor="center")
+            tree.column(ten_cot, width=rong, anchor=canh, minwidth=80)
         try:
             docs, nguon = self.ddb.doc_danh_sach("TonKhoChiNhanh", limit=30)
             for doc in docs:
@@ -1474,9 +1491,18 @@ class UngDungThoiTrang(tk.Tk):
         khung_bang.pack(fill="both", expand=True, padx=30, pady=(0, 12))
         cot = ("Mã CN", "Tên Site Vật Lý", "Chế độ đọc", "Số lượng tồn", "Đang chuyển", "Định mức min", "Tình trạng")
         tree = ttk.Treeview(khung_bang, columns=cot, show="headings", height=5)
-        for c, w in zip(cot, (100, 160, 150, 120, 120, 120, 220)):
-            tree.heading(c, text=c)
-            tree.column(c, width=w, anchor="w")
+        cot_cfg = [
+            ("Mã CN",          100, "center"),
+            ("Tên Site Vật Lý", 160, "center"),
+            ("Chế độ đọc",     150, "center"),
+            ("Số lượng tồn",   120, "center"),
+            ("Đang chuyển",    120, "center"),
+            ("Định mức min",   120, "center"),
+            ("Tình trạng",     220, "w"),
+        ]
+        for ten_cot, rong, canh in cot_cfg:
+            tree.heading(ten_cot, text=ten_cot, anchor="center")
+            tree.column(ten_cot, width=rong, anchor=canh, minwidth=80)
         tree.pack(fill="both", expand=True, padx=14, pady=14)
 
         def thuc_hien_tra_cuu():
@@ -1644,11 +1670,33 @@ class UngDungThoiTrang(tk.Tk):
         xbar = ttk.Scrollbar(tree_frame, orient="horizontal", command=tree.xview)
         ybar = ttk.Scrollbar(tree_frame, orient="vertical", command=tree.yview)
         tree.configure(xscrollcommand=xbar.set, yscrollcommand=ybar.set)
+        cot_can_giua = {
+            "_siteNguon", "maCN", "maSP", "maSKU", "maCV", "maNV", "maKH",
+            "maHang", "maNCC", "maHD", "maPhieuNhap", "maPhieuChuyen", "maPhieuKK",
+            "maDanhMuc", "maDanhMucCha", "maVach", "maCNXuat", "maCNNhap",
+            "soLuongTon", "soLuongDangChuyen", "dinhMucMin", "soLuong",
+            "soLuongNhap", "soLuongXuat", "soLuongThucNhan",
+            "tonHeThong", "tonThucTe", "diemTichLuy", "diemToiThieu",
+            "loaiCN", "trangThai", "size",
+            "tongTienHang", "tongThanhToan", "chietKhau", "tongTienNhap",
+            "donGiaBan", "donGiaNhap", "giamGiaDong",
+            "giaNiemYet", "giaVonChuan", "giaVonBinhQuan",
+            "luongCB", "phuCap", "luongThucTe", "phanTramGiam",
+            "ngayLap", "ngayNhap", "ngayKiemKe", "ngayXuat", "ngayNhan",
+            "kichThuoc", "loaiNoiDung", "updatedAt",
+        }
+
         for key in cot:
-            label = "Site lưu trữ" if key == "_siteNguon" else next((f[1] for f in cfg["fields"] if f[0] == key), key)
-            tree.heading(key, text=label)
-            tree.column(key, width=105 if key == "_siteNguon" else max(115, min(210, int(1050 / max(1, len(cot) - 1)))),
-                        minwidth=85, anchor="w")
+            label = "Site lưu trữ" if key == "_siteNguon" else next(
+                (f[1] for f in cfg["fields"] if f[0] == key), key
+            )
+            rong = 105 if key == "_siteNguon" else max(
+                115, min(210, int(1050 / max(1, len(cot) - 1)))
+            )
+            canh = "center" if key in cot_can_giua else "w"
+            tree.heading(key, text=label, anchor="center")
+            tree.column(key, width=rong, minwidth=85, anchor=canh)
+
         tree.grid(row=0, column=0, sticky="nsew")
         ybar.grid(row=0, column=1, sticky="ns")
         xbar.grid(row=1, column=0, sticky="ew")
@@ -2062,6 +2110,7 @@ class UngDungThoiTrang(tk.Tk):
             ten_file = file_state.get("name") or (doc_cu.get("tenFile") if doc_cu else None)
             mime_type = file_state.get("mime") or (doc_cu.get("mimeType") if doc_cu else None)
             kich_thuoc = file_state.get("size") or (doc_cu.get("kichThuoc") if doc_cu else None)
+            gridfs_site = doc_cu.get("gridFsSite") if doc_cu else None
             try:
                 if file_state.get("path"):
                     site = self.ddb.lay_site_online_dau_tien()
