@@ -1627,13 +1627,8 @@ class UngDungThoiTrang(tk.Tk):
         tim.pack(side="left", ipady=4)
         tim.insert(0, "Tìm trong dữ liệu...")
         tim.bind("<FocusIn>", lambda _e: tim.delete(0, "end") if tim.get() == "Tìm trong dữ liệu..." else None)
-        nut_tim_db = tk.Button(
-            toolbar, text="Tìm MongoDB",
-            command=lambda: self.tim_kiem_mongo_module(ma, tree, tim.get()),
-            bg=MAU["xanh_sang"], fg=MAU["xanh_dam"], relief="flat", cursor="hand2",
-            font=("Segoe UI", 9, "bold"), padx=12, pady=7,
-        )
-        nut_tim_db.pack(side="left", padx=(8, 0))
+
+
 # Nút Thêm: module tai_lieu dùng form riêng
         if ma == "tai_lieu":
             tk.Button(toolbar, text="＋  " + cfg["nut_them"],
