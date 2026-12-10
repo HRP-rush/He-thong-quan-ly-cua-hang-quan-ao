@@ -1767,10 +1767,10 @@ class UngDungThoiTrang(tk.Tk):
             values = [site_tag] + [hien_thi_gia_tri(doc.get(key)) for key in cfg["hien"]]
             if keyword:
                 dong_text = " ".join(values).lower()
+                dong_text_khong_dau = bo_dau_tieng_viet(dong_text)
                 search_field = str(doc.get("searchKhongDau", "")).lower()
-                # Tìm trong cả text hiển thị VÀ trường không dấu
-                if (keyword not in dong_text 
-                    and keyword_khong_dau not in dong_text 
+                if (keyword not in dong_text
+                    and keyword_khong_dau not in dong_text_khong_dau
                     and keyword_khong_dau not in search_field
                     and keyword not in search_field):
                     continue
