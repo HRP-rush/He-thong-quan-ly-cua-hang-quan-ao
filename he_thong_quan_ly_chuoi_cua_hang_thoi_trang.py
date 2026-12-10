@@ -1627,8 +1627,6 @@ class UngDungThoiTrang(tk.Tk):
         tim.pack(side="left", ipady=4)
         tim.insert(0, "Tìm trong dữ liệu...")
         tim.bind("<FocusIn>", lambda _e: tim.delete(0, "end") if tim.get() == "Tìm trong dữ liệu..." else None)
-
-
 # Nút Thêm: module tai_lieu dùng form riêng
         if ma == "tai_lieu":
             tk.Button(toolbar, text="＋  " + cfg["nut_them"],
@@ -1760,14 +1758,22 @@ class UngDungThoiTrang(tk.Tk):
         if docs is None:
             docs = list(self.documents_by_iid.values())
         keyword = "" if tu_khoa == "Tìm trong dữ liệu..." else tu_khoa.strip().lower()
+        keyword_khong_dau = bo_dau_tieng_viet(keyword) if keyword else ""
         for iid in tree.get_children():
             tree.delete(iid)
         count = 0
         for doc in docs:
             site_tag = doc.get("_siteNguon", "")
             values = [site_tag] + [hien_thi_gia_tri(doc.get(key)) for key in cfg["hien"]]
-            if keyword and keyword not in " ".join(values).lower():
-                continue
+            if keyword:
+                dong_text = " ".join(values).lower()
+                search_field = str(doc.get("searchKhongDau", "")).lower()
+                # Tìm trong cả text hiển thị VÀ trường không dấu
+                if (keyword not in dong_text 
+                    and keyword_khong_dau not in dong_text 
+                    and keyword_khong_dau not in search_field
+                    and keyword not in search_field):
+                    continue
             iid = f"{site_tag}__{doc.get('_id', '')}"
             tree.insert("", "end", iid=iid, values=values)
             count += 1
