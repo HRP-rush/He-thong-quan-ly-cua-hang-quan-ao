@@ -1192,8 +1192,6 @@ class UngDungThoiTrang(tk.Tk):
     def xu_ly_doi_site(self, _event=None):
         ma_site = self.cb_site.get().split(" - ")[0].strip()
         self.ddb.chon_site(ma_site)
-        if hasattr(self, "nhan_site_ben") and self.nhan_site_ben.winfo_exists():
-            self.nhan_site_ben.configure(text=self.cb_site.get())
         self.mo_module(self.module_hien_tai or "home")
     def mo_form_sua_tai_khoan(self):
         account = self.tai_khoan_hien_tai
@@ -1322,13 +1320,6 @@ class UngDungThoiTrang(tk.Tk):
             for ma, ten in mucs:
                 self.tao_nut_menu(menu, ma, ten)
 
-        chan = tk.Frame(ben, bg=MAU["xanh_sang"], padx=13, pady=12)
-        chan.grid(row=2, column=0, sticky="ew", padx=12, pady=12)
-        tk.Label(chan, text="NGỮ CẢNH PHÂN TÁN", bg=MAU["xanh_sang"], fg=MAU["xanh_dam"],
-                 font=("Segoe UI", 8, "bold")).pack(anchor="w")
-        self.nhan_site_ben = tk.Label(chan, text=self.ddb.site_hien_tai, bg=MAU["xanh_sang"], fg=MAU["chu_phu"],
-                                      font=("Segoe UI", 8), wraplength=200, justify="left")
-        self.nhan_site_ben.pack(anchor="w", pady=(4, 0))
 
     def tao_nut_menu(self, parent, ma, ten):
         nut = tk.Button(parent, text="  " + ten, anchor="w", padx=12, pady=8,
@@ -1601,13 +1592,6 @@ class UngDungThoiTrang(tk.Tk):
         tim.pack(side="left", ipady=4)
         tim.insert(0, "Tìm trong dữ liệu...")
         tim.bind("<FocusIn>", lambda _e: tim.delete(0, "end") if tim.get() == "Tìm trong dữ liệu..." else None)
-        nut_tim_db = tk.Button(
-            toolbar, text="Tìm MongoDB",
-            command=lambda: self.tim_kiem_mongo_module(ma, tree, tim.get()),
-            bg=MAU["xanh_sang"], fg=MAU["xanh_dam"], relief="flat", cursor="hand2",
-            font=("Segoe UI", 9, "bold"), padx=12, pady=7,
-        )
-        nut_tim_db.pack(side="left", padx=(8, 0))
 # Nút Thêm: module tai_lieu dùng form riêng
         if ma == "tai_lieu":
             tk.Button(toolbar, text="＋  " + cfg["nut_them"],
